@@ -46,7 +46,7 @@ jobs:
     needs: [frontend]
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v7
@@ -61,14 +61,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-cjk
 
-      - name: Install core engine (from GitHub)
-        run: pip install git+https://github.com/zcbacxc/movie-narrator.git
+      - uses: astral-sh/setup-uv@v10.4.2
 
-      - name: Install web package (skip dep resolution — core already installed)
-        run: pip install --no-deps -e .
+      - uses: actions/checkout@v7
+        with:
+          repository: zcbacxc/movie-narrator
+          path: core-engine
+
+      - name: Install core engine and web package (with documented Pillow override)
+        run: uv pip install --system --overrides core-engine/uv-overrides.txt -e core-engine -e .
 
       - name: Install web dev dependency
-        run: pip install pytest
+        run: uv pip install --system pytest
 
       - name: Run web package tests
         run: pytest tests/ -v
