@@ -68,14 +68,11 @@ jobs:
           repository: zcbacxc/movie-narrator
           path: core-engine
 
-      - name: Install core engine (with documented Pillow override)
-        run: uv pip install --system --overrides core-engine/uv-overrides.txt -e core-engine
-
-      - name: Install web package (skip dep resolution — core already installed)
-        run: pip install --no-deps -e .
+      - name: Install core engine and web package (with documented Pillow override)
+        run: uv pip install --system --overrides core-engine/uv-overrides.txt -e core-engine -e .
 
       - name: Install web dev dependency
-        run: pip install pytest
+        run: uv pip install --system pytest
 
       - name: Run web package tests
         run: pytest tests/ -v
