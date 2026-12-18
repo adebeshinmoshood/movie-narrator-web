@@ -20,6 +20,7 @@ def test_task_manager_preserves_uploaded_video_when_pipeline_fails(monkeypatch, 
 
     def fake_build_context(**kwargs):
         captured["video"] = kwargs["video"]
+        assert Path(kwargs["video"]).is_file(), "pipeline must receive the retained task-owned upload"
         return SimpleNamespace(
             video_path=None,
             audio_path=None,
