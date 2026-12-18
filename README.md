@@ -1,6 +1,6 @@
 # movie-narrator-web
 
-![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License](https://img.shields.io/github/license/zcbacxc/movie-narrator-web)
 ![CI](https://github.com/zcbacxc/movie-narrator-web/actions/workflows/ci.yml/badge.svg)
 ![PyPI](https://img.shields.io/pypi/v/movie-narrator-web)
@@ -25,7 +25,7 @@ dependencies (FastAPI, uvicorn).
 
 ## Prerequisites
 
-- Python >= 3.10
+- Python >= 3.11
 - ffmpeg (required by the core engine for audio/video processing)
 
 ## Features
