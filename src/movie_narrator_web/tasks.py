@@ -10,6 +10,7 @@ WebSocketConsole and TaskController for progress streaming and cancel.
 
 from __future__ import annotations
 
+import shutil
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -75,18 +76,36 @@ class TaskManager:
         bgm_path: Optional[str] = None,
     ) -> str:
         """Create and start a new task. Returns task_id."""
-        # Validate form
-        form_data = request.to_form_data(video_path=video_path, bgm_path=bgm_path)
-        errors = validate_form(form_data)
-        if errors:
-            raise ValueError("; ".join(errors))
-
         task_id = uuid.uuid4().hex[:12]
         output_dir = self._base_output_dir / sanitize_filename(request.movie) / task_id
         output_dir.mkdir(parents=True, exist_ok=True)
 
+        # Uploaded files are temporary request assets. Keep the original paths
+        # for cleanup, but copy the source video into the task directory so a
+        # failed/cancelled task can still be inspected or retried.
+        persistent_video_path: Optional[str] = None
+        if video_path:
+            source_video = Path(video_path)
+            if not source_video.is_file():
+                raise FileNotFoundError(f"Uploaded source video not found: {source_video}")
+            persistent_video = output_dir / f"source_video{source_video.suffix.lower()}"
+            if source_video.resolve() != persistent_video.resolve():
+                shutil.copy2(source_video, persistent_video)
+            persistent_video_path = str(persistent_video)
+
+        form_data = request.to_form_data(
+            video_path=persistent_video_path,
+            bgm_path=bgm_path,
+        )
+        errors = validate_form(form_data)
+        if errors:
+            if persistent_video_path:
+                Path(persistent_video_path).unlink(missing_ok=True)
+            raise ValueError("; ".join(errors))
+
         info = TaskInfo(task_id, output_dir)
-        # Track upload paths for best-effort cleanup after task completion
+        # Only the request-scoped originals are temporary. The task-owned
+        # source video intentionally remains in output_dir after completion.
         if video_path:
             info.upload_paths.append(video_path)
         if bgm_path:
