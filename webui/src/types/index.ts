@@ -1,6 +1,7 @@
 export interface FormSubmitData {
   movie: string;
   style: string;
+  content_mode: "recap" | "trailer" | "full_length";
   duration: number;
   voice: string;
   format: "16:9" | "9:16";
@@ -51,15 +52,18 @@ export const PIPELINE_STEPS = [
   "resolve_video",
   "prepare_assets",
   "research_plot",
+  "extract_trailer_evidence",
+  "detect_scenes",
+  "enrich_research",
   "generate_script",
   "export_script_md",
   "generate_voice",
   "align_audio",
-  "detect_scenes",
   "match_clips",
   "mix_bgm",
   "translate_subtitles",
   "generate_subtitle",
+  "run_qa_gate",
   "render_video",
   "validate_deliverable",
   "export_clips",

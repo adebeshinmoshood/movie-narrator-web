@@ -12,6 +12,7 @@ def _base_form(**overrides) -> FormData:
     defaults = dict(
         movie="Test Movie",
         style="Energetic, engaging, suspenseful movie recap",
+        content_mode="recap",
         duration=60,
         voice="",
         format="16:9",
@@ -37,6 +38,21 @@ def _base_form(**overrides) -> FormData:
 class TestValidateForm:
     def test_valid_form_no_errors(self):
         assert validate_form(_base_form()) == []
+
+    def test_full_length_requires_uploaded_source_video(self):
+        errors = validate_form(_base_form(content_mode="full_length"))
+        assert any("uploaded source video is required" in e for e in errors)
+
+    def test_trailer_requires_uploaded_source_video(self):
+        errors = validate_form(_base_form(content_mode="trailer"))
+        assert any("uploaded source video is required" in e for e in errors)
+
+    def test_full_length_with_uploaded_video_is_valid(self):
+        assert validate_form(_base_form(content_mode="full_length", video_path="/tmp/source.mp4")) == []
+
+    def test_invalid_content_mode_is_rejected(self):
+        errors = validate_form(_base_form(content_mode="unknown"))
+        assert any("Content mode" in e for e in errors)
 
     def test_empty_movie_name(self):
         errors = validate_form(_base_form(movie=""))
@@ -99,6 +115,10 @@ class TestFormToContextArgs:
     def test_research_enabled_by_default(self):
         args = form_to_context_args(_base_form())
         assert args["research"] is True
+
+    def test_content_mode_propagated(self):
+        args = form_to_context_args(_base_form(content_mode="full_length", video_path="/tmp/source.mp4"))
+        assert args["content_mode"] == "full_length"
 
     def test_empty_advanced_params_yield_none_params(self):
         """Critical: empty = no override. params should be None."""

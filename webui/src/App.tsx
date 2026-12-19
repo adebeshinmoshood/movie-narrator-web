@@ -21,6 +21,7 @@ type AppStatus = "idle" | TaskStatus
 const DEFAULT_FORM: FormSubmitData = {
   movie: "",
   style: "Energetic, engaging, suspenseful movie recap",
+  content_mode: "recap",
   duration: 60,
   voice: "",
   format: "16:9",

@@ -98,7 +98,7 @@ export function AssetsSection({
           <div className="space-y-2">
             <Label className="flex items-center gap-1.5 text-slate-200">
               <FolderOpen className="h-4 w-4 text-pink-500" strokeWidth={1.5} />
-              {t("assets.video")}
+              {data.content_mode === "recap" ? t("assets.video") : t("assets.video.required")}
             </Label>
             <FileDrop
               file={videoFile}
@@ -107,7 +107,7 @@ export function AssetsSection({
               onFileChange={onVideoChange}
             />
             <p className="text-xs text-slate-400">
-              {t("assets.video.hint")}
+              {data.content_mode === "recap" ? t("assets.video.hint") : t("assets.video.required.hint")}
             </p>
           </div>
 
