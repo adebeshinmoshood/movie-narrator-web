@@ -12,7 +12,6 @@ import { CreatePanel } from "@/components/CreatePanel"
 import { MonitorPanel } from "@/components/MonitorPanel"
 import { StudioPanels } from "@/components/StudioPanels"
 import { useWebSocket } from "@/hooks/useWebSocket"
-import { useI18n } from "@/i18n"
 import { createTask, cancelTask as cancelTaskApi } from "@/lib/api"
 import type { FormSubmitData, TaskStatus, WsMessage } from "@/types"
 
@@ -20,7 +19,7 @@ type AppStatus = "idle" | TaskStatus
 
 const DEFAULT_FORM: FormSubmitData = {
   movie: "",
-  style: "热血搞笑",
+  style: "Energetic, engaging, suspenseful movie recap",
   duration: 60,
   voice: "",
   format: "16:9",
@@ -33,7 +32,7 @@ const DEFAULT_FORM: FormSubmitData = {
   subtitle_mode: "original",
   narration_preset: "",
   translate_provider: "",
-  lang: "zh",
+  lang: "en",
 }
 
 export interface TaskContextValue {
@@ -55,7 +54,6 @@ export interface TaskContextValue {
 export const TaskContext = createContext<TaskContextValue | null>(null)
 
 export function App() {
-  const { lang } = useI18n()
   const [status, setStatus] = useState<AppStatus>("idle")
   const [taskId, setTaskId] = useState<string | null>(null)
   const [currentStep, setCurrentStep] = useState("")
@@ -105,9 +103,8 @@ export function App() {
     async (data: FormSubmitData, video?: File, bgm?: File) => {
       // Persist form data so "New Run" preserves user input
       setFormData(data)
-      // Tag the task with the current UI language so the backend can
-      // pass it downstream to the pipeline.
-      const res = await createTask({ ...data, lang }, video, bgm)
+      // Narration output is always English, independently of the UI language.
+      const res = await createTask({ ...data, lang: "en" }, video, bgm)
       setTaskId(res.task_id)
       setStatus("running")
       setCurrentStep("")
@@ -116,7 +113,7 @@ export function App() {
       setError(null)
       setVideoPath(null)
     },
-    [lang],
+    [],
   )
 
   const resetTask = useCallback(() => {

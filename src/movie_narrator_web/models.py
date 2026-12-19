@@ -17,7 +17,7 @@ class TaskCreateRequest(BaseModel):
     this JSON in the same request.
     """
     movie: str = Field(..., description="Movie name")
-    style: str = Field("热血搞笑", description="Narration style")
+    style: str = Field("Energetic, engaging, suspenseful movie recap", description="Narration style")
     duration: int = Field(60, ge=5, le=600, description="Target duration in seconds")
     voice: str = Field("", description="TTS voice name (empty = Settings default)")
     format: str = Field("16:9", pattern="^(16:9|9:16)$")
@@ -33,7 +33,7 @@ class TaskCreateRequest(BaseModel):
     translate_provider: str = Field("")
     translate_retries: Optional[int] = Field(None, ge=0, le=10)
     narration_preset: str = Field("", description="Narration style preset")
-    lang: str = Field("zh", pattern="^(zh|en)$", description="UI language for narration (zh|en)")
+    lang: str = Field("en", pattern="^(zh|en)$", description="Narration language (zh|en)")
 
     def to_form_data(self, video_path: Optional[str] = None, bgm_path: Optional[str] = None):
         """Convert to FormData for validate_form() and form_to_context_args()."""

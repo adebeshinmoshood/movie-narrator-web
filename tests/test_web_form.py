@@ -11,7 +11,7 @@ def _base_form(**overrides) -> FormData:
     """Return a valid FormData with optional overrides."""
     defaults = dict(
         movie="Test Movie",
-        style="热血搞笑",
+        style="Energetic, engaging, suspenseful movie recap",
         duration=60,
         voice="",
         format="16:9",
@@ -28,7 +28,7 @@ def _base_form(**overrides) -> FormData:
         match_min_score=None,
         translate_provider="",
         translate_retries=None,
-        lang="zh",
+        lang="en",
     )
     defaults.update(overrides)
     return FormData(**defaults)
@@ -152,9 +152,9 @@ class TestFormToContextArgs:
         args = form_to_context_args(_base_form())
         assert args["config_path"] is None
 
-    def test_lang_default_zh(self):
+    def test_lang_default_en(self):
         args = form_to_context_args(_base_form())
-        assert args["lang"] == "zh"
+        assert args["lang"] == "en"
 
     def test_lang_propagated(self):
         args = form_to_context_args(_base_form(lang="en"))
