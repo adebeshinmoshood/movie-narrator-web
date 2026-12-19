@@ -2,6 +2,7 @@ import {
   createContext,
   useState,
   useCallback,
+  useEffect,
   type Dispatch,
   type SetStateAction,
 } from "react"
@@ -9,6 +10,7 @@ import { Header } from "@/components/Header"
 import { Footer } from "@/components/Footer"
 import { CreatePanel } from "@/components/CreatePanel"
 import { MonitorPanel } from "@/components/MonitorPanel"
+import { StudioPanels } from "@/components/StudioPanels"
 import { useWebSocket } from "@/hooks/useWebSocket"
 import { useI18n } from "@/i18n"
 import { createTask, cancelTask as cancelTaskApi } from "@/lib/api"
@@ -62,6 +64,19 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [videoPath, setVideoPath] = useState<string | null>(null)
   const [formData, setFormData] = useState<FormSubmitData>(DEFAULT_FORM)
+  const [section, setSection] = useState<"create" | "library" | "discovery" | "clips" | "thumbnail" | "publishing">("create")
+
+  useEffect(() => {
+    const handleMovieSelection = (event: Event) => {
+      const title = (event as CustomEvent<string>).detail
+      if (typeof title === "string" && title.trim()) {
+        setFormData((previous) => ({ ...previous, movie: title.trim() }))
+        setSection("create")
+      }
+    }
+    window.addEventListener("mn:use-movie", handleMovieSelection)
+    return () => window.removeEventListener("mn:use-movie", handleMovieSelection)
+  }, [])
 
   // Stable onMessage callback — only depends on stable setState functions
   const onMessage = useCallback((msg: WsMessage) => {
@@ -141,8 +156,29 @@ export function App() {
     <TaskContext.Provider value={contextValue}>
       <div className="flex min-h-screen flex-col bg-background">
         <Header />
+        <nav className="flex flex-wrap gap-2 border-b border-border bg-surface/30 px-4 py-3 sm:px-6">
+          {([
+            ["create", "Create"],
+            ["library", "Media Library"],
+            ["discovery", "Movie Discovery"],
+            ["clips", "Clip Editor"],
+            ["thumbnail", "Thumbnail Studio"],
+            ["publishing", "Publishing Studio"],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setSection(key)}
+              className={`rounded-lg px-3 py-2 text-sm transition-colors ${section === key ? "bg-pink-500/15 text-pink-300" : "text-slate-400 hover:bg-surface hover:text-slate-100"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
         <main className="flex-1">
-          {status === "idle" ? <CreatePanel /> : <MonitorPanel />}
+          {section === "create"
+            ? status === "idle" ? <CreatePanel /> : <MonitorPanel />
+            : <StudioPanels section={section} />}
         </main>
         <Footer />
       </div>
