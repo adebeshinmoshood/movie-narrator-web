@@ -113,7 +113,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         model = str(payload.get("model") or "").strip()
         if provider not in {"openrouter", "ollama", "openai"}:
             raise HTTPException(status_code=422, detail="Unsupported AI provider.")
-        if not model or len(model) > 200 or any(ch in model for ch in "\\r\\n"):
+        if not model or len(model) > 200 or any(ch in model for ch in "\r\n"):
             raise HTTPException(status_code=422, detail="Enter a valid model ID.")
         if provider == "openrouter" and model.lower().startswith("qwen/"):
             raise HTTPException(status_code=422, detail="The selected production model is DeepSeek, not Qwen.")
@@ -122,8 +122,8 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         user_dir.mkdir(parents=True, exist_ok=True)
         provider_path = user_dir / "llm_provider.txt"
         model_path = user_dir / "llm_model.txt"
-        provider_path.write_text(provider + "\\n", encoding="utf-8")
-        model_path.write_text(model + "\\n", encoding="utf-8")
+        provider_path.write_text(provider + "\n", encoding="utf-8")
+        model_path.write_text(model + "\n", encoding="utf-8")
         get_settings.cache_clear()
         return _llm_settings_payload()
 
