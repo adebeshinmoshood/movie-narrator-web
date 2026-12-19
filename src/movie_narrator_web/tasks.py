@@ -290,7 +290,7 @@ class TaskManager:
                     if info.video_path:
                         break
             if not info.artifacts:
-                info.artifacts = [str(p.resolve()) for p in task_dir.iterdir() if p.is_file() and not p.is_symlink()]
+                info.artifacts = [str(p.resolve()) for p in task_dir.iterdir() if p.is_file() and not p.is_symlink() and p.name not in {"task.json", "task.json.tmp"}]
             with self._lock:
                 return self._tasks.setdefault(task_id, info)
         return None
