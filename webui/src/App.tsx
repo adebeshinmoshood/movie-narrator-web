@@ -20,7 +20,7 @@ type AppStatus = "idle" | TaskStatus
 
 const DEFAULT_FORM: FormSubmitData = {
   movie: "",
-  style: "热血搞笑",
+  style: "Energetic, engaging, suspenseful movie recap",
   duration: 60,
   voice: "",
   format: "16:9",
@@ -33,7 +33,7 @@ const DEFAULT_FORM: FormSubmitData = {
   subtitle_mode: "original",
   narration_preset: "",
   translate_provider: "",
-  lang: "zh",
+  lang: "en",
 }
 
 export interface TaskContextValue {
@@ -107,7 +107,7 @@ export function App() {
       setFormData(data)
       // Tag the task with the current UI language so the backend can
       // pass it downstream to the pipeline.
-      const res = await createTask({ ...data, lang }, video, bgm)
+      const res = await createTask({ ...data, lang: "en" }, video, bgm)
       setTaskId(res.task_id)
       setStatus("running")
       setCurrentStep("")
@@ -116,7 +116,7 @@ export function App() {
       setError(null)
       setVideoPath(null)
     },
-    [lang],
+    [],
   )
 
   const resetTask = useCallback(() => {
