@@ -90,9 +90,9 @@ class TaskManager:
                 if not source_video.is_file():
                     raise FileNotFoundError(f"Uploaded source video not found: {source_video}")
                 persistent_video = output_dir / f"source_video{source_video.suffix.lower()}"
+                persistent_video_path = str(persistent_video)
                 if source_video.resolve() != persistent_video.resolve():
                     shutil.copy2(source_video, persistent_video)
-                persistent_video_path = str(persistent_video)
 
             form_data = request.to_form_data(
                 video_path=persistent_video_path,
