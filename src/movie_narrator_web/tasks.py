@@ -334,7 +334,8 @@ class TaskManager:
                 if not start_step:
                     raise RuntimeError("No pipeline step exists after script export.")
 
-            _install_checkpoint_cost_tracker_compat()\n            run_pipeline(ctx, controller=info.controller, start_step=start_step)
+            _install_checkpoint_cost_tracker_compat()
+            run_pipeline(ctx, controller=info.controller, start_step=start_step)
             info.artifacts = collect_artifacts(ctx, info.output_dir)
             info.video_path = str(ctx.video_path) if ctx.video_path else None
             info.context = None
