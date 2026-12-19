@@ -17,7 +17,7 @@ class FakeManager:
         return self.info if task_id == "task-1" else None
 
 
-def make_client(tmp_path: Path, status: str = "completed"):
+def make_client(tmp_path: Path, status: str = "done"):
     output = tmp_path / "task-output"
     output.mkdir()
     source = output / "source.mp4"
