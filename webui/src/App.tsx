@@ -11,6 +11,7 @@ import { Footer } from "@/components/Footer"
 import { CreatePanel } from "@/components/CreatePanel"
 import { MonitorPanel } from "@/components/MonitorPanel"
 import { StudioPanels } from "@/components/StudioPanels"
+import { SettingsPanel } from "@/components/SettingsPanel"
 import { useWebSocket } from "@/hooks/useWebSocket"
 import { createTask, cancelTask as cancelTaskApi } from "@/lib/api"
 import type { FormSubmitData, TaskStatus, WsMessage } from "@/types"
@@ -62,7 +63,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [videoPath, setVideoPath] = useState<string | null>(null)
   const [formData, setFormData] = useState<FormSubmitData>(DEFAULT_FORM)
-  const [section, setSection] = useState<"create" | "library" | "discovery" | "clips" | "thumbnail" | "publishing">("create")
+  const [section, setSection] = useState<"create" | "library" | "discovery" | "clips" | "thumbnail" | "publishing" | "settings">("create")
 
   useEffect(() => {
     const handleMovieSelection = (event: Event) => {
@@ -161,6 +162,7 @@ export function App() {
             ["clips", "Clip Editor"],
             ["thumbnail", "Thumbnail Studio"],
             ["publishing", "Publishing Studio"],
+            ["settings", "Settings"],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -175,7 +177,7 @@ export function App() {
         <main className="flex-1">
           {section === "create"
             ? status === "idle" ? <CreatePanel /> : <MonitorPanel />
-            : <StudioPanels section={section} />}
+            : section === "settings" ? <SettingsPanel /> : <StudioPanels section={section} />}
         </main>
         <Footer />
       </div>
