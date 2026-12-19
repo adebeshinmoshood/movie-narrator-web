@@ -5,6 +5,7 @@ type Section = "library" | "discovery" | "clips" | "thumbnail" | "publishing"
 
 type LibraryItem = { name: string; path: string; kind: string; size: number }
 type MovieItem = { id: number; title: string; overview: string; release_date: string; poster_path: string | null; vote_average: number | null }
+type ClipItem = { id: string; name: string; start: number; end: number; aspect: string; path: string }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -20,6 +21,7 @@ export function StudioPanels({ section }: { section: Section }) {
   const { taskId, status } = useTask()
   const [items, setItems] = useState<LibraryItem[]>([])
   const [movies, setMovies] = useState<MovieItem[]>([])
+  const [clips, setClips] = useState<ClipItem[]>([])
   const [query, setQuery] = useState("")
   const [start, setStart] = useState("0")
   const [end, setEnd] = useState("30")
@@ -35,6 +37,14 @@ export function StudioPanels({ section }: { section: Section }) {
     api<{items: LibraryItem[]}>("/api/library").then(data => setItems(data.items)).catch(e => setError(e.message))
   }, [section])
 
+  useEffect(() => {
+    if (section !== "clips" || !taskId || status !== "completed") {
+      setClips([])
+      return
+    }
+    api<{clips: ClipItem[]}>("/api/clips/" + taskId).then(data => setClips(data.clips)).catch(e => setError(e.message))
+  }, [section, taskId, status])
+
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setError(""); setMessage("")
     try { await action() } catch (e) { setError(e instanceof Error ? e.message : "Request failed") }
@@ -42,7 +52,7 @@ export function StudioPanels({ section }: { section: Section }) {
   }
 
   const requireTask = () => {
-    if (!taskId || status === "running") throw new Error("Finish a task before using this studio.")
+    if (!taskId || status !== "completed") throw new Error("A successfully completed task is required for this studio.")
     return taskId
   }
 
@@ -82,12 +92,26 @@ export function StudioPanels({ section }: { section: Section }) {
         </div>
       </div>}
 
-      {section === "clips" && <div className="max-w-xl space-y-3 rounded-xl border border-slate-800 p-4">
-        <p className="text-sm text-slate-400">Create an MP4 clip from a completed task's output video.</p>
-        <label className="block text-sm">Start (seconds)<input className="mt-1 w-full rounded border border-slate-700 bg-slate-900 p-2" type="number" min="0" step="0.1" value={start} onChange={e=>setStart(e.target.value)} /></label>
-        <label className="block text-sm">End (seconds)<input className="mt-1 w-full rounded border border-slate-700 bg-slate-900 p-2" type="number" min="1" step="0.1" value={end} onChange={e=>setEnd(e.target.value)} /></label>
-        <label className="block text-sm">Aspect ratio<select className="mt-1 w-full rounded border border-slate-700 bg-slate-900 p-2" value={aspect} onChange={e=>setAspect(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></label>
-        <button disabled={busy || !taskId} className="rounded-lg bg-pink-600 px-4 py-2 text-sm disabled:opacity-50" onClick={() => run(async () => {const id=requireTask(); const result=await api<{clip:{path:string}}>('/api/clips/'+id,{method:'POST',body:JSON.stringify({start:Number(start),end:Number(end),aspect})}); setMessage("Clip created: "+result.clip.path)})}>Create clip</button>
+      {section === "clips" && <div className="space-y-4">
+        <div className="max-w-xl space-y-3 rounded-xl border border-slate-800 p-4">
+          <p className="text-sm text-slate-400">Create an MP4 clip from a successfully completed task.</p>
+          <label className="block text-sm">Start (seconds)<input className="mt-1 w-full rounded border border-slate-700 bg-slate-900 p-2" type="number" min="0" step="0.1" value={start} onChange={e=>setStart(e.target.value)} /></label>
+          <label className="block text-sm">End (seconds)<input className="mt-1 w-full rounded border border-slate-700 bg-slate-900 p-2" type="number" min="1" step="0.1" value={end} onChange={e=>setEnd(e.target.value)} /></label>
+          <label className="block text-sm">Aspect ratio<select className="mt-1 w-full rounded border border-slate-700 bg-slate-900 p-2" value={aspect} onChange={e=>setAspect(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></label>
+          <button disabled={busy || !taskId || status !== "completed"} className="rounded-lg bg-pink-600 px-4 py-2 text-sm disabled:opacity-50" onClick={() => run(async () => {const id=requireTask(); const result=await api<{clip:ClipItem}>('/api/clips/'+id,{method:'POST',body:JSON.stringify({start:Number(start),end:Number(end),aspect})}); setClips(previous=>[...previous,result.clip]); setMessage("Clip created: "+result.clip.path)})}>Create clip</button>
+          <button disabled={busy || !taskId || status !== "completed"} className="ml-2 rounded-lg border border-slate-700 px-4 py-2 text-sm disabled:opacity-50" onClick={() => run(async () => {const id=requireTask(); setClips((await api<{clips:ClipItem[]}>("/api/clips/"+id)).clips)})}>Refresh clips</button>
+        </div>
+        <div className="space-y-3">
+          <h3 className="font-medium text-slate-100">Created clips</h3>
+          {!clips.length && <p className="text-sm text-slate-500">No clips for this task yet.</p>}
+          {clips.map(clip => <article key={clip.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 p-3">
+            <div><p className="font-medium text-slate-100">{clip.name}</p><p className="text-xs text-slate-500">{clip.start}s–{clip.end}s · {clip.aspect}</p></div>
+            <div className="flex gap-2">
+              <button disabled={busy || status !== "completed"} className="rounded border border-slate-700 px-3 py-1 text-xs disabled:opacity-50" onClick={() => run(async () => {const id=requireTask(); const result=await api<{clip:ClipItem}>("/api/clips/"+id+"/"+clip.id+"/regenerate",{method:"POST",body:JSON.stringify({})}); setClips(previous=>previous.map(item=>item.id===clip.id?result.clip:item)); setMessage("Clip regenerated.")})}>Regenerate</button>
+              <button disabled={busy} className="rounded border border-red-900 px-3 py-1 text-xs text-red-300 disabled:opacity-50" onClick={() => run(async () => {if(!window.confirm("Delete "+clip.name+"?")) return; const id=requireTask(); await api("/api/clips/"+id+"/"+clip.id+"?confirmed=true",{method:"DELETE"}); setClips(previous=>previous.filter(item=>item.id!==clip.id)); setMessage("Clip deleted.")})}>Delete</button>
+            </div>
+          </article>)}
+        </div>
       </div>}
 
       {section === "thumbnail" && <div className="max-w-xl space-y-3 rounded-xl border border-slate-800 p-4">
