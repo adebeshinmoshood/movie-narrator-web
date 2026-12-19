@@ -22,7 +22,7 @@ class TaskCreateRequest(BaseModel):
     voice: str = Field("", description="TTS voice name (empty = Settings default)")
     format: str = Field("16:9", pattern="^(16:9|9:16)$")
     library_dir: str = Field("", description="Library directory for fuzzy video match")
-    research: bool = Field(False, description="Enable research step")
+    research: bool = Field(True, description="Enable research step by default")
     no_bgm: bool = Field(False, description="Disable BGM")
     no_clips: bool = Field(False, description="Skip video clip matching")
     strict: bool = Field(False, description="Strict mode — soft step failures abort")
