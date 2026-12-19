@@ -58,6 +58,8 @@ export const messages = {
     // AssetsSection
     "assets.title": "素材资源",
     "assets.video": "视频文件（可选）",
+    "assets.video.required": "视频文件（当前模式必需）",
+    "assets.video.required.hint": "全片时长旁白请上传完整视频；预告片解析请上传预告片。",
     "assets.video.placeholder": "拖拽或点击上传视频文件",
     "assets.video.hint": "上传本地视频文件，或留空使用电影名称自动解析",
     "assets.libraryDir": "素材库目录（可选）",
@@ -176,6 +178,8 @@ export const messages = {
     // AssetsSection
     "assets.title": "Assets",
     "assets.video": "Video File (optional)",
+    "assets.video.required": "Source Video (required for selected mode)",
+    "assets.video.required.hint": "Upload the full video for Full-Length Narration, or the trailer clip for Trailer Breakdown.",
     "assets.video.placeholder": "Drag & drop or click to upload a video file",
     "assets.video.hint": "Upload a local video, or leave empty to resolve from the movie name",
     "assets.libraryDir": "Library Directory (optional)",
