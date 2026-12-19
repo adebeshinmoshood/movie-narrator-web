@@ -237,7 +237,8 @@ class TaskManager:
             ctx.services.console = info.console
             # Human review checkpoint: never start TTS until the user continues.
             ctx.metadata["pause_at"] = "export_script_md"
-            _install_checkpoint_cost_tracker_compat()\n            run_pipeline(ctx, controller=info.controller)
+            _install_checkpoint_cost_tracker_compat()
+            run_pipeline(ctx, controller=info.controller)
             if info.controller.is_cancelled():
                 raise PipelineCancelled()
             info.artifacts = collect_artifacts(ctx, output_dir)
