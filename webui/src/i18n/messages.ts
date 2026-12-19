@@ -23,7 +23,7 @@ export const messages = {
     "voice.name": "语音名称",
     "voice.placeholder": "en-US-AriaNeural (empty = automatic English voice)",
     "voice.hint":
-      "使用 Edge TTS 语音名称，如 zh-CN-YunxiNeural、zh-CN-XiaoxiaoNeural 等",
+      "可使用英文 Edge TTS 语音，例如 en-US-AriaNeural 或 en-US-GuyNeural。",
     // SubtitlesSection
     "subtitles.title": "字幕设置",
     "subtitles.lang": "字幕语言代码",
