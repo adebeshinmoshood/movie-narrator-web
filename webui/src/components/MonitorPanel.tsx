@@ -31,20 +31,22 @@ export function MonitorPanel() {
               )}
             </div>
             <div className="flex items-center gap-3">
-              {/* Connection indicator */}
-              <div className="flex items-center gap-1.5 text-xs">
-                {connected ? (
-                  <>
-                    <Wifi className="h-3.5 w-3.5 text-green-400" strokeWidth={1.5} />
-                    <span className="text-green-400">{t("monitor.connected")}</span>
-                  </>
-                ) : (
-                  <>
-                    <WifiOff className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.5} />
-                    <span className="text-slate-400">{t("monitor.disconnected")}</span>
-                  </>
-                )}
-              </div>
+              {/* A closed socket is expected after a task reaches a terminal state. */}
+              {isRunning && (
+                <div className="flex items-center gap-1.5 text-xs">
+                  {connected ? (
+                    <>
+                      <Wifi className="h-3.5 w-3.5 text-green-400" strokeWidth={1.5} />
+                      <span className="text-green-400">{t("monitor.connected")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <WifiOff className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.5} />
+                      <span className="text-slate-400">{t("monitor.disconnected")}</span>
+                    </>
+                  )}
+                </div>
+              )}
 
               {/* Cancel button */}
               {isRunning && (
