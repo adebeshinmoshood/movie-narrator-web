@@ -14,14 +14,14 @@ export const messages = {
     "movie.name": "电影名称",
     "movie.name.placeholder": "输入电影名称，如：肖申克的救赎",
     "movie.style": "解说风格",
-    "movie.style.placeholder": "热血搞笑",
+    "movie.style.placeholder": "Energetic, engaging, suspenseful",
     "movie.duration": "目标时长",
     "movie.format": "视频比例",
     "movie.format.horizontal": "横屏",
     "movie.format.vertical": "竖屏",
     // VoiceSection
     "voice.name": "语音名称",
-    "voice.placeholder": "zh-CN-YunxiNeural（留空使用默认语音）",
+    "voice.placeholder": "en-US-AriaNeural (empty = automatic English voice)",
     "voice.hint":
       "使用 Edge TTS 语音名称，如 zh-CN-YunxiNeural、zh-CN-XiaoxiaoNeural 等",
     // SubtitlesSection
@@ -129,9 +129,9 @@ export const messages = {
     "movie.format.vertical": "Portrait",
     // VoiceSection
     "voice.name": "Voice Name",
-    "voice.placeholder": "zh-CN-YunxiNeural (empty = default voice)",
+    "voice.placeholder": "en-US-AriaNeural (empty = automatic English voice)",
     "voice.hint":
-      "Use an Edge TTS voice name, e.g. zh-CN-YunxiNeural, zh-CN-XiaoxiaoNeural, etc.",
+      "Use an Edge TTS voice name, e.g. en-US-AriaNeural or en-US-GuyNeural.",
     // SubtitlesSection
     "subtitles.title": "Subtitles",
     "subtitles.lang": "Subtitle Language Code",
