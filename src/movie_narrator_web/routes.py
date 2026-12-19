@@ -279,7 +279,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         info = manager.get_task(task_id)
         if not info:
             raise HTTPException(status_code=404, detail="Task not found")
-        if info.status != "completed":
+        if info.status != "done":
             raise HTTPException(status_code=409, detail="Task must be completed before using this studio")
         return info
 
