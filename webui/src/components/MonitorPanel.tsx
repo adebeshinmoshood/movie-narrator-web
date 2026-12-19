@@ -12,7 +12,9 @@ export function MonitorPanel() {
   const { t } = useI18n()
   const { taskId, status, currentStep, logText, connected, cancelTask, continueTask, retryTask, error } = useTask()
 
-  const isRunning = status === "running"\n  const needsScriptApproval = status === "paused"\n  const canRetry = status === "failed"
+  const isRunning = status === "running"
+  const needsScriptApproval = status === "paused"
+  const canRetry = status === "failed"
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 px-4 py-8">
