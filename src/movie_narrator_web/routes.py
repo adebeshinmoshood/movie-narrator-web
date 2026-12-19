@@ -74,7 +74,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
     @router.post("/tasks", response_model=TaskCreateResponse)
     async def create_task(
         movie: str = Form(...),
-        style: str = Form("热血搞笑"),
+        style: str = Form("Energetic, engaging, suspenseful movie recap"),
         duration: int = Form(60),
         voice: str = Form(""),
         format: str = Form("16:9"),
@@ -90,7 +90,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         translate_provider: str = Form(""),
         translate_retries: Optional[int] = Form(None),
         narration_preset: str = Form(""),
-        lang: str = Form("zh"),
+        lang: str = Form("en"),
         video: Optional[UploadFile] = File(None),
         bgm: Optional[UploadFile] = File(None),
     ):
