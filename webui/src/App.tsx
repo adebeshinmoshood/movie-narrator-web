@@ -2,6 +2,7 @@ import {
   createContext,
   useState,
   useCallback,
+  useEffect,
   type Dispatch,
   type SetStateAction,
 } from "react"
@@ -64,6 +65,18 @@ export function App() {
   const [videoPath, setVideoPath] = useState<string | null>(null)
   const [formData, setFormData] = useState<FormSubmitData>(DEFAULT_FORM)
   const [section, setSection] = useState<"create" | "library" | "discovery" | "clips" | "thumbnail" | "publishing">("create")
+
+  useEffect(() => {
+    const handleMovieSelection = (event: Event) => {
+      const title = (event as CustomEvent<string>).detail
+      if (typeof title === "string" && title.trim()) {
+        setFormData((previous) => ({ ...previous, movie: title.trim() }))
+        setSection("create")
+      }
+    }
+    window.addEventListener("mn:use-movie", handleMovieSelection)
+    return () => window.removeEventListener("mn:use-movie", handleMovieSelection)
+  }, [])
 
   // Stable onMessage callback — only depends on stable setState functions
   const onMessage = useCallback((msg: WsMessage) => {
