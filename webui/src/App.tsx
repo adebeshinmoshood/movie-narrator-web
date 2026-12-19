@@ -121,9 +121,18 @@ export function App() {
         setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
       })
       setSection("monitor")
-    }).catch(() => {
+    }).catch((err) => {
       if (!active) return
-      try { window.localStorage.removeItem(TASK_ID_STORAGE_KEY) } catch {}
+      if (err instanceof Error && err.message.startsWith("HTTP 404")) {
+        try { window.localStorage.removeItem(TASK_ID_STORAGE_KEY) } catch {}
+        return
+      }
+      // Keep the saved ID on transient server/network errors so a refresh can
+      // restore the task later instead of silently losing the user's run.
+      setTaskId(savedTaskId)
+      setStatus("failed")
+      setError(err instanceof Error ? `Could not restore saved task: ${err.message}` : "Could not restore saved task.")
+      setSection("monitor")
     })
     return () => { active = false }
   }, [])
