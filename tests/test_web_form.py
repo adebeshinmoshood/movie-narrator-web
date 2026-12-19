@@ -51,7 +51,7 @@ class TestValidateForm:
         assert any("Duration" in e for e in errors)
 
     def test_duration_too_long(self):
-        errors = validate_form(_base_form(duration=700))
+        errors = validate_form(_base_form(duration=1201))
         assert any("Duration" in e for e in errors)
 
     def test_invalid_format(self):
