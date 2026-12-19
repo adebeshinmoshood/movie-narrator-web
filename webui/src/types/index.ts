@@ -72,7 +72,7 @@ export type PipelineStep = typeof PIPELINE_STEPS[number];
 // (douyin-fast is the default). We only show "douyin-fast" to avoid
 // confusion; empty value is used internally as "no selection".
 export const NARRATION_PRESETS = [
-  { value: "douyin-fast", label: "抖音快节奏", description: "18句×3.3s, 快切镜, 深度闪避" },
-  { value: "mainstream-dry", label: "主流干讲", description: "12句×5s, 慢切镜, 从容叙事" },
-  { value: "bilibili-long", label: "B站长解说", description: "8句×7.5s, 大场景合并, 书面风格" },
+  { value: "douyin-fast", label: "Fast-paced short-form", description: "18 lines × 3.3s, rapid cuts, strong visual variety" },
+  { value: "mainstream-dry", label: "Mainstream narration", description: "12 lines × 5s, slower cuts, measured storytelling" },
+  { value: "bilibili-long", label: "Long-form commentary", description: "8 lines × 7.5s, grouped scenes, polished narration" },
 ] as const;
