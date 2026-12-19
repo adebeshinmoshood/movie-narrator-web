@@ -32,6 +32,56 @@ from .utils import collect_artifacts
 _logger = logging.getLogger(__name__)
 
 
+def _install_checkpoint_cost_tracker_compat() -> None:
+    """Make the core runner's checkpoint serialization safe for CostTracker.
+
+    CostTracker owns a threading.Lock, which Pydantic cannot JSON-serialize.
+    Temporarily omit only that lock while saving, then rebuild the tracker
+    from its recorded call data when a checkpoint is loaded.
+    """
+    from movie_narrator.pipeline import runner
+
+    if getattr(runner, "_web_cost_tracker_compat", False):
+        return
+
+    original_save = runner._save_pipeline_state
+    original_load = runner._load_pipeline_state
+
+    def save_with_serializable_tracker(ctx, completed_step):
+        tracker = getattr(ctx, "cost_tracker", None)
+        lock = getattr(tracker, "_lock", None)
+        if tracker is not None and lock is not None:
+            tracker._lock = None
+        try:
+            return original_save(ctx, completed_step)
+        finally:
+            if tracker is not None and lock is not None:
+                tracker._lock = lock
+
+    def load_with_cost_tracker(state_path):
+        ctx, completed_step = original_load(state_path)
+        tracker_data = getattr(ctx, "cost_tracker", None)
+        if isinstance(tracker_data, dict):
+            from movie_narrator.utils.cost_tracker import (
+                CostTracker, LLMCallRecord, TTSCallRecord,
+            )
+            tracker = CostTracker()
+            tracker.llm_calls = [
+                LLMCallRecord(**item) for item in tracker_data.get("llm_calls", [])
+                if isinstance(item, dict)
+            ]
+            tracker.tts_calls = [
+                TTSCallRecord(**item) for item in tracker_data.get("tts_calls", [])
+                if isinstance(item, dict)
+            ]
+            ctx.cost_tracker = tracker
+        return ctx, completed_step
+
+    runner._save_pipeline_state = save_with_serializable_tracker
+    runner._load_pipeline_state = load_with_cost_tracker
+    runner._web_cost_tracker_compat = True
+
+
 class TaskInfo:
     """Runtime state for a single task."""
 
@@ -186,25 +236,31 @@ class TaskManager:
             info.context = ctx
             ctx.services.console = info.console
             # Human review checkpoint: never start TTS until the user continues.
-            ctx.metadata["pause_at"] = "export_script_md"
+            if hasattr(ctx, "metadata"):
+                ctx.metadata["pause_at"] = "export_script_md"
+            _install_checkpoint_cost_tracker_compat()
             run_pipeline(ctx, controller=info.controller)
             if info.controller.is_cancelled():
                 raise PipelineCancelled()
             info.artifacts = collect_artifacts(ctx, output_dir)
             info.video_path = str(ctx.video_path) if ctx.video_path else None
             info.context = None
+            self._cleanup_request_uploads(info)
             info.set_terminal("done")
         except PipelinePaused:
             info.artifacts = collect_artifacts(ctx, output_dir) if ctx is not None else []
             info.retry_step = None
+            self._cleanup_request_uploads(info)
             info.set_terminal("paused")
         except PipelineCancelled:
+            self._cleanup_request_uploads(info)
             info.set_terminal("cancelled")
         except Exception as e:
             if info.controller.is_cancelled():
+                self._cleanup_request_uploads(info)
                 info.set_terminal("cancelled")
                 return
-            if ctx is not None:
+            if ctx is not None and callable(getattr(ctx, "model_dump", None)):
                 info.context = ctx
                 try:
                     from movie_narrator.pipeline.runner import _save_pipeline_state, ordered_step_names
@@ -217,13 +273,22 @@ class TaskManager:
                 except Exception:
                     _logger.exception("Could not save task checkpoint after failure")
             import traceback
+            # Clean request-scoped uploads before publishing the terminal state;
+            # callers observing failed/cancelled must not race this cleanup.
+            self._cleanup_request_uploads(info)
             info.set_terminal("failed", f"{e}" + "\\n" + traceback.format_exc())
         finally:
-            for p in info.upload_paths:
-                try:
-                    Path(p).unlink(missing_ok=True)
-                except Exception:
-                    pass
+            self._cleanup_request_uploads(info)
+
+    @staticmethod
+    def _cleanup_request_uploads(info: TaskInfo) -> None:
+        for p in info.upload_paths:
+            try:
+                Path(p).unlink(missing_ok=True)
+            except Exception:
+                _logger.debug("Could not remove temporary upload %s", p, exc_info=True)
+        info.upload_paths.clear()
+
 
     def continue_task(self, task_id: str) -> bool:
         """Continue a script-reviewed task from the next pipeline step."""
@@ -283,6 +348,7 @@ class TaskManager:
                 if not start_step:
                     raise RuntimeError("No pipeline step exists after script export.")
 
+            _install_checkpoint_cost_tracker_compat()
             run_pipeline(ctx, controller=info.controller, start_step=start_step)
             info.artifacts = collect_artifacts(ctx, info.output_dir)
             info.video_path = str(ctx.video_path) if ctx.video_path else None

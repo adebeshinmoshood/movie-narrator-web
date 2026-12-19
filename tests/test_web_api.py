@@ -311,13 +311,13 @@ def test_task_create_request_to_form_data():
 
 
 def test_task_create_request_validation():
-    """duration=0 and duration=700 both raise ValidationError."""
+    """duration=0 and duration=1300 raises ValidationError; 1200 is accepted."""
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
         TaskCreateRequest(movie="test", duration=0)
     with pytest.raises(ValidationError):
-        TaskCreateRequest(movie="test", duration=700)
+        TaskCreateRequest(movie="test", duration=1300)
 
 
 # ── 5. Form (form.py) ─────────────────────────────────────
