@@ -170,6 +170,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
     async def create_task(
         movie: str = Form(...),
         style: str = Form("Energetic, engaging, suspenseful movie recap"),
+        content_mode: str = Form("recap"),
         duration: int = Form(60),
         voice: str = Form(""),
         format: str = Form("16:9"),
@@ -209,7 +210,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             raise HTTPException(status_code=e.status_code, detail=e.message)
 
         request = TaskCreateRequest(
-            movie=movie, style=style, duration=duration, voice=voice,
+            movie=movie, style=style, content_mode=content_mode, duration=duration, voice=voice,
             format=format, library_dir=library_dir, research=research,
             no_bgm=no_bgm, no_clips=no_clips, strict=strict,
             subtitle_lang=subtitle_lang, subtitle_mode=subtitle_mode,
