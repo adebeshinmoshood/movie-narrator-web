@@ -285,16 +285,22 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             raise HTTPException(status_code=404, detail="Task output directory is unsafe")
         base = configured_base.resolve()
         candidate = Path(info.output_dir).expanduser()
+        if not candidate.is_absolute():
+            candidate = Path.cwd() / candidate
         try:
-            task_root = candidate.resolve(strict=True)
-            relative = task_root.relative_to(base)
-        except (OSError, ValueError, RuntimeError):
+            relative = candidate.relative_to(base)
+        except ValueError:
             raise HTTPException(status_code=404, detail="Task output directory is outside the managed output root") from None
         current = base
         for part in relative.parts:
             current = current / part
             if current.is_symlink():
                 raise HTTPException(status_code=404, detail="Task output directory contains a symbolic link")
+        try:
+            task_root = candidate.resolve(strict=True)
+            task_root.relative_to(base)
+        except (OSError, ValueError, RuntimeError):
+            raise HTTPException(status_code=404, detail="Task output directory is outside the managed output root") from None
         if not task_root.is_dir():
             raise HTTPException(status_code=404, detail="Task output directory is unavailable")
         return task_root
