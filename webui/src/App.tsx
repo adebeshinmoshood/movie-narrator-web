@@ -12,7 +12,6 @@ import { CreatePanel } from "@/components/CreatePanel"
 import { MonitorPanel } from "@/components/MonitorPanel"
 import { StudioPanels } from "@/components/StudioPanels"
 import { useWebSocket } from "@/hooks/useWebSocket"
-import { useI18n } from "@/i18n"
 import { createTask, cancelTask as cancelTaskApi } from "@/lib/api"
 import type { FormSubmitData, TaskStatus, WsMessage } from "@/types"
 
