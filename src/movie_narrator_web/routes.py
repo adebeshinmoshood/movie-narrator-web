@@ -275,13 +275,52 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         return {"deleted": str(target)}
 
 
+    def _require_completed_task(task_id: str):
+        info = manager.get_task(task_id)
+        if not info:
+            raise HTTPException(status_code=404, detail="Task not found")
+        if info.status != "completed":
+            raise HTTPException(status_code=409, detail="Task must be completed before using this studio")
+        return info
+
     def _task_video(info) -> Path:
         if not info or not info.video_path:
             raise HTTPException(status_code=404, detail="Task source video not found")
+        output_dir = Path(info.output_dir)
+        if output_dir.is_symlink():
+            raise HTTPException(status_code=400, detail="Task output directory is unsafe")
         try:
-            return resolve_managed_file(info.video_path, [info.output_dir])
-        except ValueError:
+            return resolve_managed_file(info.video_path, [output_dir.resolve()])
+        except (OSError, ValueError):
             raise HTTPException(status_code=404, detail="Task video is outside its output directory") from None
+
+    def _safe_output_path(info, filename: str) -> Path:
+        output_dir = Path(info.output_dir)
+        if output_dir.is_symlink() or not output_dir.is_dir():
+            raise HTTPException(status_code=400, detail="Task output directory is unsafe")
+        root = output_dir.resolve()
+        target = root / filename
+        if target.is_symlink():
+            raise HTTPException(status_code=400, detail="Output path is unsafe")
+        try:
+            target.resolve(strict=False).relative_to(root)
+        except (OSError, ValueError):
+            raise HTTPException(status_code=400, detail="Output path is outside the task directory") from None
+        return target
+
+    def _atomic_write_json(target: Path, payload: dict) -> None:
+        if target.is_symlink():
+            raise HTTPException(status_code=400, detail="Publishing package path is unsafe")
+        temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with temporary.open("x", encoding="utf-8") as stream:
+                json.dump(payload, stream, ensure_ascii=False, indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            raise HTTPException(status_code=500, detail="Could not safely write output file") from None
 
     def _ffmpeg() -> str:
         from shutil import which
@@ -347,7 +386,12 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         }
 
     def _clip_manifest(info) -> tuple[Path, list[dict]]:
-        root = Path(info.output_dir).resolve() / "clips"
+        output_dir = Path(info.output_dir)
+        if output_dir.is_symlink() or not output_dir.is_dir():
+            raise HTTPException(status_code=400, detail="Task output directory is unsafe")
+        root = output_dir.resolve() / "clips"
+        if root.is_symlink():
+            raise HTTPException(status_code=400, detail="Clip directory is unsafe")
         root.mkdir(parents=True, exist_ok=True)
         manifest = root / "clips.json"
         if manifest.is_symlink():
@@ -415,8 +459,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
     @router.post("/clips/{task_id}")
     async def create_task_clips(task_id: str, request: dict = Body(...)):
         info = manager.get_task(task_id)
-        if not info or info.status == "running":
-            raise HTTPException(status_code=409, detail="Task must be finished before editing clips")
+        info = _require_completed_task(task_id)
         source = _task_video(info)
         start = request.get("start")
         end = request.get("end")
@@ -429,6 +472,8 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         clip_id = uuid.uuid4().hex[:12]
         root = Path(info.output_dir).resolve() / "clips"
         target = root / f"{clip_id}.mp4"
+        if target.is_symlink():
+            raise HTTPException(status_code=400, detail="Clip output path is unsafe")
         _render_clip(source, target, float(start), float(end), aspect)
         item = {"id": clip_id, "start": float(start), "end": float(end), "aspect": aspect, "name": str(request.get("name") or f"Clip {len(clips)+1}")[:100]}
         clips.append(item)
@@ -474,8 +519,12 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         try:
             target = resolve_managed_file(root / f"{clip_id}.mp4", [root])
             target.unlink()
-        except ValueError:
+        except FileNotFoundError:
             pass
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Clip path is unsafe") from None
+        except OSError:
+            raise HTTPException(status_code=500, detail="Could not delete clip file") from None
         clips = [x for x in clips if x.get("id") != clip_id]
         _save_clip_manifest(manifest, clips)
         return {"deleted": clip_id}
@@ -483,13 +532,12 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
     @router.post("/thumbnail/{task_id}")
     async def create_task_thumbnail(task_id: str, request: dict = Body(default={})):
         info = manager.get_task(task_id)
-        if not info or info.status == "running":
-            raise HTTPException(status_code=409, detail="Task must be finished before thumbnail creation")
+        info = _require_completed_task(task_id)
         source = _task_video(info)
         timestamp = request.get("timestamp", 0)
         if not isinstance(timestamp, (int, float)) or timestamp < 0 or timestamp > 86400:
             raise HTTPException(status_code=422, detail="Thumbnail timestamp must be between 0 and 86400 seconds")
-        output = Path(info.output_dir).resolve() / "thumbnail.jpg"
+        output = _safe_output_path(info, "thumbnail.jpg")
         _run_media_command([
             _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
             "-ss", f"{float(timestamp):.3f}", "-i", str(source),
@@ -501,8 +549,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
     @router.get("/publishing/package/{task_id}")
     async def publishing_package(task_id: str):
         info = manager.get_task(task_id)
-        if not info or info.status == "running":
-            raise HTTPException(status_code=409, detail="Task must be finished before packaging")
+        info = _require_completed_task(task_id)
         video = _task_video(info)
         metadata = {
             "title": video.stem[:100],
@@ -515,8 +562,8 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             },
             "note": "Direct publishing is disabled until OAuth state validation, secure token storage, and resumable upload confirmation are configured.",
         }
-        package_path = Path(info.output_dir).resolve() / "publishing_package.json"
-        package_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+        package_path = _safe_output_path(info, "publishing_package.json")
+        _atomic_write_json(package_path, metadata)
         return metadata
 
     @router.get("/publishing/platforms")
