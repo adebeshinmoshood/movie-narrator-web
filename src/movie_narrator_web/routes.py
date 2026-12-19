@@ -10,11 +10,12 @@ import asyncio
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from .models import CancelResponse, TaskCreateRequest, TaskCreateResponse, TaskStatusResponse
 from .tasks import TaskManager
+from .path_safety import resolve_managed_file
 from .utils import (
     BGM_EXTENSIONS,
     MAX_BGM_SIZE,
@@ -171,5 +172,100 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         if not p.exists():
             raise HTTPException(status_code=404, detail="Video file not found")
         return FileResponse(str(p), media_type="video/mp4", filename=p.name)
+
+
+    def _library_roots() -> list[Path]:
+        return [manager._base_output_dir, upload_dir]
+
+    @router.get("/library")
+    async def library():
+        """List regular files inside the task output and upload directories."""
+        allowed = {
+            ".mp4", ".mkv", ".mov", ".avi", ".webm", ".mp3", ".wav",
+            ".srt", ".vtt", ".md", ".jpg", ".jpeg", ".png", ".json",
+        }
+        items: list[dict] = []
+        seen: set[str] = set()
+        for configured_root in _library_roots():
+            root = Path(configured_root).expanduser().resolve()
+            if not root.is_dir() or root.is_symlink():
+                continue
+            for current, dirs, files in __import__("os").walk(root, followlinks=False):
+                current_path = Path(current)
+                dirs[:] = [
+                    name for name in dirs
+                    if not (current_path / name).is_symlink()
+                    and not name.startswith(".")
+                ]
+                for name in files:
+                    candidate = current_path / name
+                    if candidate.suffix.lower() not in allowed or candidate.is_symlink():
+                        continue
+                    try:
+                        resolved = resolve_managed_file(candidate, [root])
+                        stat = resolved.stat()
+                    except (OSError, ValueError):
+                        continue
+                    key = str(resolved)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    kind = "video" if resolved.suffix.lower() in {
+                        ".mp4", ".mkv", ".mov", ".avi", ".webm"
+                    } else "asset"
+                    items.append({
+                        "name": resolved.name,
+                        "path": key,
+                        "kind": kind,
+                        "size": stat.st_size,
+                        "modified": stat.st_mtime,
+                    })
+                    if len(items) >= 500:
+                        break
+                if len(items) >= 500:
+                    break
+            if len(items) >= 500:
+                break
+        items.sort(key=lambda item: item["modified"], reverse=True)
+        return {"items": items}
+
+    @router.post("/library/rename")
+    async def rename_library_item(request: dict = Body(...)):
+        raw_path = request.get("path")
+        name = request.get("name")
+        if not isinstance(raw_path, str) or not isinstance(name, str):
+            raise HTTPException(status_code=422, detail="A file path and new name are required")
+        safe_name = Path(name).name.strip()
+        if (not safe_name or safe_name in {".", ".."} or safe_name != name.strip() or "/" in name or "\\\\" in name):
+            raise HTTPException(status_code=422, detail="Use a file name without directory components")
+        try:
+            source = resolve_managed_file(raw_path, _library_roots())
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Library item not found") from None
+        destination = source.with_name(safe_name)
+        if destination.exists() or destination.is_symlink():
+            raise HTTPException(status_code=409, detail="A file with that name already exists")
+        try:
+            destination.relative_to(source.parent)
+            source.rename(destination)
+        except OSError:
+            raise HTTPException(status_code=500, detail="Could not rename library item") from None
+        return {"path": str(destination)}
+
+    @router.post("/library/delete")
+    async def delete_library_item(request: dict = Body(...)):
+        raw_path = request.get("path")
+        if not isinstance(raw_path, str):
+            raise HTTPException(status_code=422, detail="A file path is required")
+        if request.get("confirmed") is not True:
+            raise HTTPException(status_code=409, detail="Destructive library deletion requires confirmed=true")
+        try:
+            target = resolve_managed_file(raw_path, _library_roots())
+            target.unlink()
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Library item not found") from None
+        except OSError:
+            raise HTTPException(status_code=500, detail="Could not delete library item") from None
+        return {"deleted": str(target)}
 
     return router
