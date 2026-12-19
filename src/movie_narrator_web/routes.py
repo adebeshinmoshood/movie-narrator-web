@@ -71,6 +71,101 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             ]
         }
 
+    def _llm_settings_payload():
+        """Return active provider details without exposing API credentials."""
+        from movie_narrator.config import get_settings
+
+        settings = get_settings()
+        provider = str(settings.llm_provider or "openrouter").strip().lower()
+        model = (
+            settings.openrouter_model or "deepseek/deepseek-v4.1-flash-1017"
+            if provider == "openrouter"
+            else settings.llm_model
+        )
+        api_key = (
+            settings.openrouter_api_key or settings.llm_api_key
+            if provider == "openrouter"
+            else settings.llm_api_key
+        )
+        base_url = (
+            settings.openrouter_base_url
+            if provider == "openrouter"
+            else settings.llm_base_url
+        )
+        return {
+            "provider": provider,
+            "model": str(model or ""),
+            "base_url": str(base_url or ""),
+            "api_key_configured": bool(api_key and str(api_key).strip() and str(api_key).strip() != "ollama"),
+        }
+
+    @router.get("/llm/provider")
+    async def get_llm_provider():
+        """Expose the active LLM provider/model without returning secrets."""
+        return _llm_settings_payload()
+
+    @router.post("/llm/provider")
+    async def set_llm_provider(payload: dict = Body(...)):
+        """Persist the provider/model overrides consumed by movie-narrator."""
+        from movie_narrator.config import get_settings
+
+        provider = str(payload.get("provider") or "").strip().lower()
+        model = str(payload.get("model") or "").strip()
+        if provider not in {"openrouter", "ollama", "openai"}:
+            raise HTTPException(status_code=422, detail="Unsupported AI provider.")
+        if not model or len(model) > 200 or any(ch in model for ch in "\\r\\n"):
+            raise HTTPException(status_code=422, detail="Enter a valid model ID.")
+        if provider == "openrouter" and model.lower().startswith("qwen/"):
+            raise HTTPException(status_code=422, detail="The selected production model is DeepSeek, not Qwen.")
+
+        user_dir = Path.home() / ".movie-narrator"
+        user_dir.mkdir(parents=True, exist_ok=True)
+        provider_path = user_dir / "llm_provider.txt"
+        model_path = user_dir / "llm_model.txt"
+        provider_path.write_text(provider + "\\n", encoding="utf-8")
+        model_path.write_text(model + "\\n", encoding="utf-8")
+        get_settings.cache_clear()
+        return _llm_settings_payload()
+
+    @router.post("/llm/test")
+    async def test_llm_provider():
+        """Check provider API availability via GET /models; this does not generate tokens."""
+        from urllib.error import HTTPError, URLError
+        from movie_narrator.config import get_settings
+
+        settings = get_settings()
+        provider = str(settings.llm_provider or "openrouter").strip().lower()
+        if provider == "openrouter":
+            base_url = str(settings.openrouter_base_url or "https://openrouter.ai/api/v1").rstrip("/")
+            api_key = settings.openrouter_api_key or settings.llm_api_key
+        else:
+            base_url = str(settings.llm_base_url or "").rstrip("/")
+            api_key = settings.llm_api_key
+
+        if not base_url:
+            raise HTTPException(status_code=400, detail="The provider base URL is not configured.")
+        if not api_key or (provider != "ollama" and str(api_key).strip() == "ollama"):
+            raise HTTPException(status_code=400, detail="The provider API key is not configured.")
+
+        request = Request(
+            base_url + "/models",
+            headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+            method="GET",
+        )
+        try:
+            with urlopen(request, timeout=15) as response:
+                if response.status < 200 or response.status >= 300:
+                    raise HTTPException(status_code=502, detail=f"Provider returned HTTP {response.status}.")
+                return {"success": True, "provider": provider, "message": "Provider connection successful. No generation request was made."}
+        except HTTPError as exc:
+            if exc.code in (401, 403):
+                detail = "Provider rejected the API key. Check the key in your local Movie Narrator configuration."
+            else:
+                detail = f"Provider endpoint returned HTTP {exc.code}."
+            raise HTTPException(status_code=502, detail=detail) from None
+        except (URLError, TimeoutError, OSError):
+            raise HTTPException(status_code=502, detail="Could not reach the provider endpoint. Check your network and base URL.") from None
+
     @router.post("/tasks", response_model=TaskCreateResponse)
     async def create_task(
         movie: str = Form(...),
