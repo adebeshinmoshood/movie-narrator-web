@@ -75,9 +75,13 @@ class TaskInfo:
             os.replace(temporary, manifest)
         except OSError:
             _logger.exception("Could not persist task state for %s", self.task_id)
-            temporary.unlink(missing_ok=True)
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
 
-    def to_status_dict(self) -> dict:        with self._lock:
+    def to_status_dict(self) -> dict:
+        with self._lock:
             # Extract current_step from console snapshot (the pipeline
             # runner updates it via console.step(), not via update_step()).
             _, log_text, step = self.console.snapshot()
@@ -288,6 +292,7 @@ class TaskManager:
             with self._lock:
                 return self._tasks.setdefault(task_id, info)
         return None
+
     def cancel_task(self, task_id: str) -> bool:
         info = self.get_task(task_id)
         if info is None:
