@@ -72,7 +72,7 @@ jobs:
         run: uv pip install --system --overrides core-engine/uv-overrides.txt -e core-engine -e .
 
       - name: Install web dev dependency
-        run: uv pip install --system pytest
+        run: uv pip install --system pytest httpx
 
       - name: Run web package tests
         run: pytest tests/ -v
