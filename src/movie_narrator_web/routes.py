@@ -174,7 +174,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         voice: str = Form(""),
         format: str = Form("16:9"),
         library_dir: str = Form(""),
-        research: bool = Form(False),
+        research: bool = Form(True),
         no_bgm: bool = Form(False),
         no_clips: bool = Form(False),
         strict: bool = Form(False),

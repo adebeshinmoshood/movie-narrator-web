@@ -25,7 +25,7 @@ const DEFAULT_FORM: FormSubmitData = {
   voice: "",
   format: "16:9",
   library_dir: "",
-  research: false,
+  research: true,
   no_bgm: false,
   no_clips: false,
   strict: false,
