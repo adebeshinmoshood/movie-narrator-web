@@ -50,6 +50,10 @@ class TestValidateForm:
     def test_full_length_with_uploaded_video_is_valid(self):
         assert validate_form(_base_form(content_mode="full_length", video_path="/tmp/source.mp4")) == []
 
+    def test_invalid_content_mode_is_rejected(self):
+        errors = validate_form(_base_form(content_mode="unknown"))
+        assert any("Content mode" in e for e in errors)
+
     def test_empty_movie_name(self):
         errors = validate_form(_base_form(movie=""))
         assert any("Movie name is required" in e for e in errors)
