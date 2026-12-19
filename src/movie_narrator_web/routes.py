@@ -359,7 +359,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             endpoint = "https://api.themoviedb.org/3/search/movie"
         else:
             endpoint = "https://api.themoviedb.org/3/movie/popular"
-        params = {"api_key": api_key, "page": page}
+        params = {"api_key": api_key, "page": page, "language": "en-US"}
         if kind == "search":
             params["query"] = query.strip()[:120]
         try:
