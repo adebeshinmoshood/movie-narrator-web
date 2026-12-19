@@ -1,4 +1,4 @@
-import { X, Wifi, WifiOff } from "lucide-react"
+import { X, Wifi, WifiOff, Play, RotateCcw } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -10,9 +10,9 @@ import { useI18n } from "@/i18n"
 
 export function MonitorPanel() {
   const { t } = useI18n()
-  const { taskId, status, currentStep, logText, connected, cancelTask } = useTask()
+  const { taskId, status, currentStep, logText, connected, cancelTask, continueTask, retryTask, error } = useTask()
 
-  const isRunning = status === "running"
+  const isRunning = status === "running"\n  const needsScriptApproval = status === "paused"\n  const canRetry = status === "failed"
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 px-4 py-8">
@@ -55,6 +55,26 @@ export function MonitorPanel() {
           </div>
         </CardHeader>
         <CardContent className="space-y-6">
+          {needsScriptApproval && (
+            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-2">
+              <p className="font-medium text-emerald-300">Script ready for review</p>
+              <p className="text-sm text-slate-300">Review the exported script in the log and output files. Voice generation and rendering have not started.</p>
+              <Button onClick={continueTask}>
+                <Play className="mr-2 h-4 w-4" /> Approve script & Continue
+              </Button>
+            </div>
+          )}
+          {canRetry && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">
+              <p className="font-medium text-amber-300">A pipeline stage failed</p>
+              <p className="text-sm text-slate-300">Retry only the failed stage from its saved checkpoint.</p>
+              <Button onClick={retryTask}>
+                <RotateCcw className="mr-2 h-4 w-4" /> Retry failed stage
+              </Button>
+            </div>
+          )}
+          {error && <p className="text-sm text-red-400 whitespace-pre-wrap">{error}</p>}
+
           {/* Progress timeline */}
           <ProgressTimeline currentStep={currentStep} status={status} />
 
