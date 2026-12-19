@@ -73,6 +73,22 @@ export function ResultPanel() {
     )
   }
 
+  // Script review checkpoint
+  if (status === "paused") {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-emerald-300">Your script has been saved. Download the task files to review it before continuing.</p>
+        {hasArtifacts && (
+          <Button variant="outline" size="sm" asChild>
+            <a href={artifactUrl} download>
+              <Download className="mr-1.5 h-4 w-4" /> Download script and task files
+            </a>
+          </Button>
+        )}
+      </div>
+    )
+  }
+
   // Failed
   if (status === "failed") {
     return (
