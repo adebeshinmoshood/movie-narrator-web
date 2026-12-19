@@ -485,8 +485,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         if not re.fullmatch(r"[a-f0-9]{12}", clip_id):
             raise HTTPException(status_code=404, detail="Clip not found")
         info = manager.get_task(task_id)
-        if not info or info.status == "running":
-            raise HTTPException(status_code=409, detail="Task must be finished before editing clips")
+        info = _require_completed_task(task_id)
         source = _task_video(info)
         manifest, clips = _clip_manifest(info)
         item = next((x for x in clips if x.get("id") == clip_id), None)
