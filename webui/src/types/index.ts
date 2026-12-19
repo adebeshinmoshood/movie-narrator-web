@@ -1,6 +1,7 @@
 export interface FormSubmitData {
   movie: string;
   style: string;
+  content_mode: "recap" | "trailer" | "full_length";
   duration: number;
   voice: string;
   format: "16:9" | "9:16";
