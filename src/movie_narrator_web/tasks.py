@@ -289,6 +289,10 @@ class TaskManager:
             info.context = None
             info.retry_step = None
             info.set_terminal("done")
+        except PipelinePaused:
+            info.artifacts = collect_artifacts(info.context, info.output_dir) if info.context is not None else []
+            info.retry_step = None
+            info.set_terminal("paused")
         except PipelineCancelled:
             info.set_terminal("cancelled")
         except Exception as e:
