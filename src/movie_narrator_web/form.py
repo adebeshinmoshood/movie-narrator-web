@@ -41,7 +41,7 @@ class FormData:
     narration_preset: str = ""
     # i18n: UI language for the generated narration (zh | en).
     # Requires contract >= (0, 9, 5); defaults to zh for older contracts.
-    lang: str = "zh"
+    lang: str = "en"
 
 
 def _valid_presets() -> set:
@@ -129,6 +129,6 @@ def form_to_context_args(data: FormData) -> Dict[str, Any]:
         narration_preset=data.narration_preset.strip() or None,
         # i18n: pass the UI language downstream. ``build_context`` accepts
         # ``lang`` (CONTRACT_VERSION >= (0, 9, 5)); older contracts fall back
-        # to the engine default (zh) since we leave the key present.
+        # to the engine default; the web app explicitly defaults to English.
         lang=data.lang,
     )
