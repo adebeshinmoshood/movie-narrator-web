@@ -32,6 +32,7 @@ def _base_form(**overrides) -> FormData:
     defaults = dict(
         movie="Test Movie",
         style="Energetic, engaging, suspenseful movie recap",
+        content_mode="recap",
         duration=60,
         voice="",
         format="16:9",
@@ -249,6 +250,7 @@ def test_task_create_request_defaults():
     req = TaskCreateRequest(movie="Inception")
     assert req.movie == "Inception"
     assert req.style == "Energetic, engaging, suspenseful movie recap"
+    assert req.content_mode == "recap"
     assert req.duration == 60
     assert req.voice == ""
     assert req.format == "16:9"
@@ -271,6 +273,7 @@ def test_task_create_request_to_form_data():
     req = TaskCreateRequest(
         movie="Inception",
         style="悬疑",
+        content_mode="full_length",
         duration=120,
         voice="zh-CN-XiaoxiaoNeural",
         format="9:16",
@@ -291,6 +294,7 @@ def test_task_create_request_to_form_data():
     assert isinstance(fd, FormData)
     assert fd.movie == "Inception"
     assert fd.style == "悬疑"
+    assert fd.content_mode == "full_length"
     assert fd.duration == 120
     assert fd.voice == "zh-CN-XiaoxiaoNeural"
     assert fd.format == "9:16"
