@@ -225,7 +225,9 @@ class TaskManager:
         base = self._base_output_dir.resolve()
         if not base.is_dir():
             return None
-        for movie_dir in base.iterdir():
+        for index, movie_dir in enumerate(base.iterdir()):
+            if index >= 500:
+                break
             if movie_dir.is_symlink() or not movie_dir.is_dir():
                 continue
             task_dir = movie_dir / task_id
