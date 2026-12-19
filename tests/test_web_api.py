@@ -31,7 +31,7 @@ def _base_form(**overrides) -> FormData:
     """Return a valid FormData with optional overrides."""
     defaults = dict(
         movie="Test Movie",
-        style="热血搞笑",
+        style="Energetic, engaging, suspenseful movie recap",
         duration=60,
         voice="",
         format="16:9",
@@ -48,7 +48,7 @@ def _base_form(**overrides) -> FormData:
         match_min_score=None,
         translate_provider="",
         translate_retries=None,
-        lang="zh",
+        lang="en",
     )
     defaults.update(overrides)
     return FormData(**defaults)
@@ -248,7 +248,7 @@ def test_task_create_request_defaults():
     """Default field values are correct."""
     req = TaskCreateRequest(movie="Inception")
     assert req.movie == "Inception"
-    assert req.style == "热血搞笑"
+    assert req.style == "Energetic, engaging, suspenseful movie recap"
     assert req.duration == 60
     assert req.voice == ""
     assert req.format == "16:9"
@@ -263,7 +263,7 @@ def test_task_create_request_defaults():
     assert req.match_min_score is None
     assert req.translate_provider == ""
     assert req.translate_retries is None
-    assert req.lang == "zh"
+    assert req.lang == "en"
 
 
 def test_task_create_request_to_form_data():
