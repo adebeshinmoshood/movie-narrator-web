@@ -14,7 +14,7 @@ export function Header() {
         <div className="flex items-baseline gap-2">
           <h1 className="text-lg font-semibold text-slate-50">{t("header.title")}</h1>
           <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-xs font-medium text-slate-400">
-            v0.1.0
+            v1.1.0
           </span>
         </div>
       </div>
