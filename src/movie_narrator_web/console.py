@@ -41,6 +41,13 @@ class WebSocketConsole(BaseConsole):
             self._version += 1
             self._current_step = ""
 
+    def restore(self, log_text: str, current_step: str = "") -> None:
+        """Restore a previously persisted console snapshot."""
+        with self._lock:
+            self._lines = log_text.splitlines()[-5000:]
+            self._current_step = current_step
+            self._version += 1
+
     # ── Console Protocol ──────────────────────────────────
 
     def step(self, name: str) -> None:
