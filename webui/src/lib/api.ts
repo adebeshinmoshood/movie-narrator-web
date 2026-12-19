@@ -39,6 +39,22 @@ export async function getTask(taskId: string): Promise<TaskStatusResponse> {
   return res.json()
 }
 
+export async function continueTask(taskId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/tasks/${taskId}/continue`, { method: "POST" })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new Error(err.detail || `HTTP ${res.status}`)
+  }
+}
+
+export async function retryTask(taskId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/tasks/${taskId}/retry`, { method: "POST" })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new Error(err.detail || `HTTP ${res.status}`)
+  }
+}
+
 export async function cancelTask(taskId: string): Promise<void> {
   await fetch(`${API_BASE}/api/tasks/${taskId}`, { method: "DELETE" })
 }
