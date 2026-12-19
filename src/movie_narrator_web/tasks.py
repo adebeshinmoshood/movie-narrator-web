@@ -243,12 +243,16 @@ class TaskManager:
             if manifest.is_symlink() or not manifest.is_file():
                 continue
             try:
+                if manifest.stat().st_size > 1_000_000:
+                    continue
                 payload = json.loads(manifest.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
             if not isinstance(payload, dict) or payload.get("task_id") != task_id:
                 continue
             status = payload.get("status")
+            if not isinstance(status, str):
+                continue
             error = payload.get("error")
             if status == "running":
                 status, error = "failed", "Task was interrupted when the server stopped."
@@ -267,7 +271,7 @@ class TaskManager:
                     resolved = candidate.resolve(strict=True)
                     if resolved.is_relative_to(task_root) and resolved.is_file():
                         return str(resolved)
-                except (OSError, RuntimeError):
+                except (OSError, RuntimeError, ValueError):
                     return None
                 return None
 
