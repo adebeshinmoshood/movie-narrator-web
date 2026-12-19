@@ -245,15 +245,19 @@ class TaskManager:
             info.artifacts = collect_artifacts(ctx, output_dir)
             info.video_path = str(ctx.video_path) if ctx.video_path else None
             info.context = None
+            self._cleanup_request_uploads(info)
             info.set_terminal("done")
         except PipelinePaused:
             info.artifacts = collect_artifacts(ctx, output_dir) if ctx is not None else []
             info.retry_step = None
+            self._cleanup_request_uploads(info)
             info.set_terminal("paused")
         except PipelineCancelled:
+            self._cleanup_request_uploads(info)
             info.set_terminal("cancelled")
         except Exception as e:
             if info.controller.is_cancelled():
+                self._cleanup_request_uploads(info)
                 info.set_terminal("cancelled")
                 return
             if ctx is not None and callable(getattr(ctx, "model_dump", None)):
