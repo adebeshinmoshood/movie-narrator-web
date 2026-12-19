@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from pathlib import Path
 from typing import Optional
 
@@ -27,6 +29,40 @@ from .utils import (
 def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
     """Create the REST API router with all endpoints."""
     router = APIRouter(prefix="/api")
+
+    @router.get("/tts/voices")
+    async def list_edge_tts_voices():
+        """Return the live Edge TTS voice catalog without invoking narration."""
+        try:
+            import edge_tts
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Edge TTS voice catalog is unavailable because edge-tts is not installed.",
+            ) from exc
+
+        try:
+            voices = await asyncio.wait_for(edge_tts.list_voices(), timeout=15)
+        except Exception as exc:
+            # The voice catalog is a network lookup; keep failures actionable and
+            # avoid leaking provider response details to the API caller.
+            raise HTTPException(
+                status_code=503,
+                detail="Could not load the Edge TTS voice catalog. Check the network and retry.",
+            ) from exc
+
+        return {
+            "voices": [
+                {
+                    "short_name": voice["ShortName"],
+                    "friendly_name": voice.get("FriendlyName", voice["ShortName"]),
+                    "locale": voice.get("Locale", ""),
+                    "gender": voice.get("Gender", ""),
+                }
+                for voice in voices
+                if isinstance(voice, dict) and voice.get("ShortName")
+            ]
+        }
 
     @router.post("/tasks", response_model=TaskCreateResponse)
     async def create_task(
