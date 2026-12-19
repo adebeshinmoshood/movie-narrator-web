@@ -19,7 +19,7 @@ export interface FormSubmitData {
   lang: "zh" | "en";
 }
 
-export type TaskStatus = "running" | "done" | "failed" | "cancelled";
+export type TaskStatus = "running" | "paused" | "done" | "failed" | "cancelled";
 
 export interface TaskCreateResponse {
   task_id: string;

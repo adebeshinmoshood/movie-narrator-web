@@ -13,7 +13,7 @@ import { MonitorPanel } from "@/components/MonitorPanel"
 import { StudioPanels } from "@/components/StudioPanels"
 import { SettingsPanel } from "@/components/SettingsPanel"
 import { useWebSocket } from "@/hooks/useWebSocket"
-import { createTask, cancelTask as cancelTaskApi } from "@/lib/api"
+import { createTask, cancelTask as cancelTaskApi, continueTask as continueTaskApi, retryTask as retryTaskApi } from "@/lib/api"
 import type { FormSubmitData, TaskStatus, WsMessage } from "@/types"
 
 type AppStatus = "idle" | TaskStatus
@@ -50,6 +50,8 @@ export interface TaskContextValue {
   startTask: (data: FormSubmitData, video?: File, bgm?: File) => Promise<void>
   resetTask: () => void
   cancelTask: () => void
+  continueTask: () => void
+  retryTask: () => void
 }
 
 export const TaskContext = createContext<TaskContextValue | null>(null)
@@ -134,6 +136,22 @@ export function App() {
     }
   }, [taskId, sendCancel])
 
+  const handleContinueTask = useCallback(() => {
+    if (!taskId) return
+    continueTaskApi(taskId).then(() => {
+      setStatus("running")
+      setError(null)
+    }).catch((err) => setError(err instanceof Error ? err.message : "Could not continue task"))
+  }, [taskId])
+
+  const handleRetryTask = useCallback(() => {
+    if (!taskId) return
+    retryTaskApi(taskId).then(() => {
+      setStatus("running")
+      setError(null)
+    }).catch((err) => setError(err instanceof Error ? err.message : "Could not retry failed stage"))
+  }, [taskId])
+
   const contextValue: TaskContextValue = {
     status,
     taskId,
@@ -148,6 +166,8 @@ export function App() {
     startTask,
     resetTask,
     cancelTask: handleCancelTask,
+    continueTask: handleContinueTask,
+    retryTask: handleRetryTask,
   }
 
   return (

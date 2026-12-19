@@ -55,13 +55,13 @@ export function MovieSection({ data, onChange }: MovieSectionProps) {
         <Slider
           value={data.duration}
           min={30}
-          max={300}
+          max={1200}
           step={5}
           onValueChange={(v) => onChange("duration", v)}
         />
         <div className="flex justify-between text-xs text-slate-400">
           <span>30s</span>
-          <span>300s</span>
+          <span>20:00 (1200s)</span>
         </div>
       </div>
 

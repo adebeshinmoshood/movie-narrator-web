@@ -233,6 +233,20 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             raise HTTPException(status_code=404, detail="Task not found")
         return TaskStatusResponse(**info.to_status_dict())
 
+    @router.post("/tasks/{task_id}/continue")
+    async def continue_task(task_id: str):
+        """Resume after the user has reviewed and approved the generated script."""
+        if not manager.continue_task(task_id):
+            raise HTTPException(status_code=409, detail="Task is not waiting for script approval.")
+        return {"continued": True, "status": "running"}
+
+    @router.post("/tasks/{task_id}/retry")
+    async def retry_task(task_id: str):
+        """Retry the failed stage from its saved checkpoint."""
+        if not manager.retry_task(task_id):
+            raise HTTPException(status_code=409, detail="Task has no safely retryable failed stage.")
+        return {"retried": True, "status": "running"}
+
     @router.delete("/tasks/{task_id}", response_model=CancelResponse)
     async def cancel_task(task_id: str):
         cancelled = manager.cancel_task(task_id)
