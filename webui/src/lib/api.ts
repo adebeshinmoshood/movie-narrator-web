@@ -35,7 +35,10 @@ export async function createTask(
 
 export async function getTask(taskId: string): Promise<TaskStatusResponse> {
   const res = await fetch(`${API_BASE}/api/tasks/${taskId}`)
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new Error(`HTTP ${res.status}: ${err.detail || res.statusText}`)
+  }
   return res.json()
 }
 
