@@ -12,7 +12,8 @@ export function MonitorPanel() {
   const { t } = useI18n()
   const { taskId, status, currentStep, logText, connected, cancelTask, continueTask, retryTask, error } = useTask()
 
-  const isRunning = status === "running"
+  const isRunning = status === "running" || status === "cancelling"
+  const isCancelling = status === "cancelling"
   const needsScriptApproval = status === "paused"
   const canRetry = status === "failed"
 
@@ -49,11 +50,14 @@ export function MonitorPanel() {
               )}
 
               {/* Cancel button */}
-              {isRunning && (
+              {isRunning && !isCancelling && (
                 <Button variant="destructive" size="sm" onClick={cancelTask}>
                   <X className="mr-1.5 h-4 w-4" strokeWidth={1.5} />
                   {t("monitor.cancel")}
                 </Button>
+              )}
+              {isCancelling && (
+                <span className="text-xs text-amber-300">Stopping task…</span>
               )}
             </div>
           </div>
