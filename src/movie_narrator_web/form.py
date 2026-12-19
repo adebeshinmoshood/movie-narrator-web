@@ -21,6 +21,7 @@ class FormData:
 
     movie: str
     style: str
+    content_mode: str
     duration: int
     voice: str
     format: str
@@ -59,6 +60,10 @@ def validate_form(data: FormData) -> List[str]:
     errors: List[str] = []
     if not data.movie or not data.movie.strip():
         errors.append("Movie name is required")
+    if data.content_mode not in ("recap", "trailer", "full_length"):
+        errors.append("Content mode must be recap, trailer, or full_length")
+    if data.content_mode in ("trailer", "full_length") and not data.video_path:
+        errors.append("An uploaded source video is required for trailer breakdown and full-length narration")
     if data.duration < 5 or data.duration > 1200:
         errors.append("Duration must be 5-1200 seconds")
     if data.format not in ("16:9", "9:16"):
@@ -108,6 +113,7 @@ def form_to_context_args(data: FormData) -> Dict[str, Any]:
     return dict(
         movie=data.movie.strip(),
         style=data.style,
+        content_mode=data.content_mode,
         duration=data.duration,
         voice=data.voice.strip() or None,
         # Core engine v1.0 renamed the ``build_context`` param ``format`` →
