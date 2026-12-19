@@ -66,7 +66,7 @@ class TaskInfo:
                 "status": self.status,
                 "error": self.error,
                 "artifacts": list(self.artifacts),
-                "video_path": self.video_path,
+                "video_path": self.video_path,\n                "retry_step": self.retry_step,
             }
         _, log_text, current_step = self.console.snapshot()
         payload["log"] = log_text[-200000:]
@@ -378,7 +378,7 @@ class TaskManager:
                     valid for item in saved_artifacts[:500]
                     if (valid := safe_file(item)) is not None
                 ]
-            info.video_path = safe_file(payload.get("video_path"))
+            info.video_path = safe_file(payload.get("video_path"))\n            saved_retry_step = payload.get("retry_step")\n            info.retry_step = saved_retry_step if isinstance(saved_retry_step, str) else None
             if info.video_path is None:
                 for candidate in sorted(task_dir.glob("*.mp4"), reverse=True):
                     info.video_path = safe_file(str(candidate))
