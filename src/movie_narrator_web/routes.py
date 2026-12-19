@@ -543,8 +543,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         if confirmed is not True or not re.fullmatch(r"[a-f0-9]{12}", clip_id):
             raise HTTPException(status_code=409, detail="Explicit clip deletion confirmation is required")
         info = manager.get_task(task_id)
-        if not info:
-            raise HTTPException(status_code=404, detail="Task not found")
+        _require_completed_task(info)
         manifest, clips = _clip_manifest(info)
         item = next((x for x in clips if x.get("id") == clip_id), None)
         if not item:
