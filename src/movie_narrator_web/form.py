@@ -40,7 +40,7 @@ class FormData:
     translate_retries: Optional[int]
     narration_preset: str = ""
     # i18n: UI language for the generated narration (zh | en).
-    # Requires contract >= (0, 9, 5); defaults to zh for older contracts.
+    # Requires contract >= (0, 9, 5); the web app defaults to English.
     lang: str = "en"
 
 
