@@ -42,6 +42,9 @@ class TaskInfo:
 
     def set_terminal(self, status: str, error: Optional[str] = None) -> None:
         with self._lock:
+            if self.status == "cancelling" and status != "cancelled":
+                status = "cancelled"
+                error = None
             self.status = status
             self.error = error
 
@@ -128,10 +131,13 @@ class TaskManager:
     def _run_task(self, task_id: str, form_data, output_dir: Path) -> None:
         """Run the pipeline in a background thread."""
         info = self._tasks[task_id]
-        info.controller.reset()
+        # Keep cancellation signals received while this task is queued.
         info.console.clear()
 
         try:
+            if info.controller.is_cancelled():
+                raise PipelineCancelled()
+
             from movie_narrator.contract import build_context, run_pipeline
 
             kwargs = form_to_context_args(form_data)
@@ -145,6 +151,8 @@ class TaskManager:
             # CLI / Gradio pattern in pipeline/runner.py). Context has no
             # ``controller`` field, so it cannot be stored on ctx.
             run_pipeline(ctx, controller=info.controller)
+            if info.controller.is_cancelled():
+                raise PipelineCancelled()
 
             # Collect artifacts
             info.artifacts = collect_artifacts(ctx, output_dir)
@@ -155,6 +163,9 @@ class TaskManager:
             info.set_terminal("cancelled")
 
         except Exception as e:
+            if info.controller.is_cancelled():
+                info.set_terminal("cancelled")
+                return
             import traceback
             info.set_terminal("failed", f"{e}\n{traceback.format_exc()}")
 
@@ -172,7 +183,13 @@ class TaskManager:
 
     def cancel_task(self, task_id: str) -> bool:
         info = self.get_task(task_id)
-        if info and info.status == "running":
+        if info is None:
+            return False
+        with info._lock:
+            if info.status in {"done", "failed", "cancelled"}:
+                return False
+            if info.status == "cancelling":
+                return True
+            info.status = "cancelling"
             info.controller.cancel()
-            return True
-        return False
+        return True
