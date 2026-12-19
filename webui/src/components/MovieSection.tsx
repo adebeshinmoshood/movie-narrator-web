@@ -73,9 +73,11 @@ export function MovieSection({ data, onChange }: MovieSectionProps) {
             <Clock className="h-4 w-4 text-pink-500" strokeWidth={1.5} />
             {t("movie.duration")}
           </Label>
-          <span className="text-sm font-medium text-pink-400">
-            {Math.floor(data.duration / 60)}:{String(data.duration % 60).padStart(2, "0")}
-          </span>
+          {data.content_mode !== "full_length" && (
+            <span className="text-sm font-medium text-pink-400">
+              {Math.floor(data.duration / 60)}:{String(data.duration % 60).padStart(2, "0")}
+            </span>
+          )}
         </div>
         {data.content_mode === "full_length" ? (
           <p className="rounded-input border border-border bg-surface px-3 py-2 text-sm text-slate-400">{t("movie.duration.auto")}</p>
