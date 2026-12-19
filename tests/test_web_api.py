@@ -595,3 +595,55 @@ def test_upload_error_status_codes():
 
     ext_err = UploadError("bad ext", status_code=415)
     assert ext_err.status_code == 415
+
+
+def test_edge_tts_voice_catalog_route(monkeypatch, tmp_path):
+    from unittest.mock import AsyncMock
+
+    from fastapi.testclient import TestClient
+    import edge_tts
+    from movie_narrator_web.server import create_app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        edge_tts,
+        "list_voices",
+        AsyncMock(return_value=[
+            {
+                "ShortName": "en-US-AriaNeural",
+                "FriendlyName": "Aria",
+                "Locale": "en-US",
+                "Gender": "Female",
+            }
+        ]),
+    )
+    with TestClient(create_app()) as client:
+        response = client.get("/api/tts/voices")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "voices": [{
+            "short_name": "en-US-AriaNeural",
+            "friendly_name": "Aria",
+            "locale": "en-US",
+            "gender": "Female",
+        }]
+    }
+
+
+def test_edge_tts_voice_catalog_failure_is_actionable(monkeypatch, tmp_path):
+    from unittest.mock import AsyncMock
+
+    from fastapi.testclient import TestClient
+    import edge_tts
+    from movie_narrator_web.server import create_app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        edge_tts, "list_voices", AsyncMock(side_effect=OSError("offline"))
+    )
+    with TestClient(create_app()) as client:
+        response = client.get("/api/tts/voices")
+
+    assert response.status_code == 503
+    assert "Check the network and retry" in response.json()["detail"]
