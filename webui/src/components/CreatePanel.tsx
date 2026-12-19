@@ -27,6 +27,10 @@ export function CreatePanel() {
 
   const handleSubmit = async () => {
     if (!formData.movie.trim()) return
+    if (formData.content_mode !== "recap" && !videoFile) {
+      setSubmitError(t("create.videoRequired"))
+      return
+    }
     setSubmitting(true)
     setSubmitError(null)
     try {
