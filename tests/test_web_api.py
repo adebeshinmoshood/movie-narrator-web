@@ -322,6 +322,8 @@ def test_task_create_request_validation():
         TaskCreateRequest(movie="test", duration=0)
     with pytest.raises(ValidationError):
         TaskCreateRequest(movie="test", duration=1300)
+    with pytest.raises(ValidationError):
+        TaskCreateRequest(movie="test", content_mode="unknown")
 
 
 # ── 5. Form (form.py) ─────────────────────────────────────
