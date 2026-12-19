@@ -55,7 +55,6 @@ export interface TaskContextValue {
 export const TaskContext = createContext<TaskContextValue | null>(null)
 
 export function App() {
-  const { lang } = useI18n()
   const [status, setStatus] = useState<AppStatus>("idle")
   const [taskId, setTaskId] = useState<string | null>(null)
   const [currentStep, setCurrentStep] = useState("")
@@ -105,8 +104,7 @@ export function App() {
     async (data: FormSubmitData, video?: File, bgm?: File) => {
       // Persist form data so "New Run" preserves user input
       setFormData(data)
-      // Tag the task with the current UI language so the backend can
-      // pass it downstream to the pipeline.
+      // Narration output is always English, independently of the UI language.
       const res = await createTask({ ...data, lang: "en" }, video, bgm)
       setTaskId(res.task_id)
       setStatus("running")
