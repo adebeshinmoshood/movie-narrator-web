@@ -68,7 +68,7 @@ export function StudioPanels({ section }: { section: Section }) {
       </div>}
 
       {section === "discovery" && <div className="space-y-4">
-        <form className="flex gap-2" onSubmit={e => {e.preventDefault(); run(async () => setMovies((await api<{results:MovieItem[]}(`/api/discovery?kind=search&query=${encodeURIComponent(query)}`)).results))}}>
+        <form className="flex gap-2" onSubmit={e => {e.preventDefault(); run(async () => setMovies((await api<{results:MovieItem[]}>(`/api/discovery?kind=search&query=${encodeURIComponent(query)}`)).results))}}>
           <input className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search movies" />
           <button className="rounded-lg bg-pink-600 px-4 py-2 text-sm font-medium" disabled={busy || !query.trim()}>Search</button>
         </form>
