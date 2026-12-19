@@ -51,6 +51,12 @@ export function StudioPanels({ section }: { section: Section }) {
     finally { setBusy(false) }
   }
 
+  const loadMovies = async (path: string) => {
+    const data = await api<{ results?: unknown }>(path)
+    // Never let an unexpected API response replace the list state with undefined.
+    setMovies(Array.isArray(data?.results) ? data.results as MovieItem[] : [])
+  }
+
   const requireTask = () => {
     if (!taskId || status !== "done") throw new Error("A successfully completed task is required for this studio.")
     return taskId
@@ -78,11 +84,11 @@ export function StudioPanels({ section }: { section: Section }) {
       </div>}
 
       {section === "discovery" && <div className="space-y-4">
-        <form className="flex gap-2" onSubmit={e => {e.preventDefault(); run(async () => setMovies((await api<{results:MovieItem[]}>(`/api/discovery?kind=search&query=${encodeURIComponent(query)}`)).results))}}>
+        <form className="flex gap-2" onSubmit={e => {e.preventDefault(); run(() => loadMovies(`/api/discovery?kind=search&query=${encodeURIComponent(query)}`))}}>
           <input className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search movies" />
           <button className="rounded-lg bg-pink-600 px-4 py-2 text-sm font-medium" disabled={busy || !query.trim()}>Search</button>
         </form>
-        <button className="text-sm text-pink-400" onClick={() => run(async () => setMovies((await api<{results:MovieItem[]}>("/api/discovery?kind=popular")).results))}>Load popular movies</button>
+        <button className="text-sm text-pink-400" onClick={() => run(() => loadMovies("/api/discovery?kind=popular"))}>Load popular movies</button>
         <div className="grid gap-3 sm:grid-cols-2">
           {movies.map(movie => <article key={movie.id} className="rounded-xl border border-slate-800 p-4">
             <h3 className="font-semibold text-slate-100">{movie.title}</h3><p className="mt-1 text-xs text-slate-500">{movie.release_date} · Rating {movie.vote_average ?? "—"}</p>
