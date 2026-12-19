@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -149,12 +150,20 @@ def test_symlinked_clips_directory_is_rejected(tmp_path):
 )
 def test_clip_creation_rejects_boolean_and_non_finite_times(tmp_path, payload):
     client, _ = make_client(tmp_path)
-    response = client.post("/api/clips/task-1", json=payload)
+    response = client.post(
+        "/api/clips/task-1",
+        content=json.dumps(payload, allow_nan=True),
+        headers={"content-type": "application/json"},
+    )
     assert response.status_code == 422
 
 
 def test_thumbnail_rejects_boolean_and_non_finite_timestamp(tmp_path):
     client, _ = make_client(tmp_path)
     for timestamp in (True, float("nan"), float("inf")):
-        response = client.post("/api/thumbnail/task-1", json={"timestamp": timestamp})
+        response = client.post(
+            "/api/thumbnail/task-1",
+            content=json.dumps({"timestamp": timestamp}, allow_nan=True),
+            headers={"content-type": "application/json"},
+        )
         assert response.status_code == 422
