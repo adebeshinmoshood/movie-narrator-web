@@ -59,8 +59,8 @@ def validate_form(data: FormData) -> List[str]:
     errors: List[str] = []
     if not data.movie or not data.movie.strip():
         errors.append("Movie name is required")
-    if data.duration < 5 or data.duration > 600:
-        errors.append("Duration must be 5-600 seconds")
+    if data.duration < 5 or data.duration > 1200:
+        errors.append("Duration must be 5-1200 seconds")
     if data.format not in ("16:9", "9:16"):
         errors.append("Format must be 16:9 or 9:16")
     if data.subtitle_mode not in ("original", "translated", "bilingual"):
