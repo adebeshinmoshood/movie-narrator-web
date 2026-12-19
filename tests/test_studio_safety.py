@@ -84,3 +84,68 @@ def test_clip_delete_reports_filesystem_errors(tmp_path, monkeypatch):
     response = client.delete("/api/clips/task-1/" + clip_id + "?confirmed=true")
     assert response.status_code == 500
     assert clip_path.exists()
+
+def test_task_output_outside_managed_root_is_rejected(tmp_path):
+    base = tmp_path / "managed"
+    base.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    source = outside / "source.mp4"
+    source.write_bytes(b"video")
+    info = SimpleNamespace(status="done", output_dir=outside, video_path=source)
+    manager = FakeManager(base, info)
+    app = FastAPI()
+    app.include_router(create_router(manager, tmp_path / "uploads"))
+
+    response = TestClient(app).get("/api/clips/task-1")
+    assert response.status_code == 404
+
+
+def test_symlinked_task_output_root_is_rejected(tmp_path):
+    base = tmp_path / "managed"
+    base.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    source = outside / "source.mp4"
+    source.write_bytes(b"video")
+    linked_root = base / "task-output"
+    linked_root.symlink_to(outside, target_is_directory=True)
+    info = SimpleNamespace(status="done", output_dir=linked_root, video_path=source)
+    manager = FakeManager(base, info)
+    app = FastAPI()
+    app.include_router(create_router(manager, tmp_path / "uploads"))
+
+    response = TestClient(app).get("/api/clips/task-1")
+    assert response.status_code == 404
+
+
+def test_symlinked_clips_directory_is_rejected(tmp_path):
+    client, output = make_client(tmp_path)
+    outside = tmp_path / "outside-clips"
+    outside.mkdir()
+    (output / "clips").symlink_to(outside, target_is_directory=True)
+
+    response = client.get("/api/clips/task-1")
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"start": True, "end": 5},
+        {"start": 0, "end": False},
+        {"start": float("nan"), "end": 5},
+        {"start": 0, "end": float("inf")},
+    ],
+)
+def test_clip_creation_rejects_boolean_and_non_finite_times(tmp_path, payload):
+    client, _ = make_client(tmp_path)
+    response = client.post("/api/clips/task-1", json=payload)
+    assert response.status_code == 422
+
+
+def test_thumbnail_rejects_boolean_and_non_finite_timestamp(tmp_path):
+    client, _ = make_client(tmp_path)
+    for timestamp in (True, float("nan"), float("inf")):
+        response = client.post("/api/thumbnail/task-1", json={"timestamp": timestamp})
+        assert response.status_code == 422
