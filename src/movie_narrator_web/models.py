@@ -74,6 +74,7 @@ class TaskStatusResponse(BaseModel):
     task_id: str
     status: str  # running | done | failed | cancelled
     current_step: str = ""
+    log: str = ""
     error: Optional[str] = None
     artifacts: List[str] = []
     video_path: Optional[str] = None
