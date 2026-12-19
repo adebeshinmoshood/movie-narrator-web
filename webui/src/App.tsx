@@ -13,10 +13,13 @@ import { MonitorPanel } from "@/components/MonitorPanel"
 import { StudioPanels } from "@/components/StudioPanels"
 import { SettingsPanel } from "@/components/SettingsPanel"
 import { useWebSocket } from "@/hooks/useWebSocket"
-import { createTask, cancelTask as cancelTaskApi, continueTask as continueTaskApi, retryTask as retryTaskApi } from "@/lib/api"
-import type { FormSubmitData, TaskStatus, WsMessage } from "@/types"
+import { createTask, getTask, cancelTask as cancelTaskApi, continueTask as continueTaskApi, retryTask as retryTaskApi } from "@/lib/api"
+import type { FormSubmitData, TaskStatus, TaskStatusResponse, WsMessage } from "@/types"
 
 type AppStatus = "idle" | TaskStatus
+type AppSection = "create" | "monitor" | "library" | "discovery" | "clips" | "thumbnail" | "publishing" | "settings"
+
+const TASK_ID_STORAGE_KEY = "movie-narrator:last-task-id"
 
 const DEFAULT_FORM: FormSubmitData = {
   movie: "",
@@ -57,6 +60,27 @@ export interface TaskContextValue {
 
 export const TaskContext = createContext<TaskContextValue | null>(null)
 
+function applyTaskSnapshot(
+  task: TaskStatusResponse,
+  setters: {
+    setTaskId: (value: string | null) => void
+    setStatus: (value: AppStatus) => void
+    setCurrentStep: (value: string) => void
+    setLogText: (value: string) => void
+    setArtifacts: (value: string[]) => void
+    setError: (value: string | null) => void
+    setVideoPath: (value: string | null) => void
+  },
+) {
+  setters.setTaskId(task.task_id)
+  setters.setStatus(task.status)
+  setters.setCurrentStep(task.current_step || "")
+  setters.setLogText(task.log || "")
+  setters.setArtifacts(task.artifacts || [])
+  setters.setError(task.error || null)
+  setters.setVideoPath(task.video_path || null)
+}
+
 export function App() {
   const [status, setStatus] = useState<AppStatus>("idle")
   const [taskId, setTaskId] = useState<string | null>(null)
@@ -66,7 +90,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [videoPath, setVideoPath] = useState<string | null>(null)
   const [formData, setFormData] = useState<FormSubmitData>(DEFAULT_FORM)
-  const [section, setSection] = useState<"create" | "library" | "discovery" | "clips" | "thumbnail" | "publishing" | "settings">("create")
+  const [section, setSection] = useState<AppSection>("create")
 
   useEffect(() => {
     const handleMovieSelection = (event: Event) => {
@@ -80,7 +104,55 @@ export function App() {
     return () => window.removeEventListener("mn:use-movie", handleMovieSelection)
   }, [])
 
-  // Stable onMessage callback — only depends on stable setState functions
+  // Restore the most recent task after a page refresh. The backend manifest is
+  // authoritative; localStorage stores only the opaque task ID, never task data.
+  useEffect(() => {
+    let active = true
+    let savedTaskId: string | null = null
+    try {
+      savedTaskId = window.localStorage.getItem(TASK_ID_STORAGE_KEY)
+    } catch {
+      return
+    }
+    if (!savedTaskId) return
+    getTask(savedTaskId).then((task) => {
+      if (!active) return
+      applyTaskSnapshot(task, {
+        setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
+      })
+      setSection("monitor")
+    }).catch(() => {
+      if (!active) return
+      try { window.localStorage.removeItem(TASK_ID_STORAGE_KEY) } catch {}
+    })
+    return () => { active = false }
+  }, [])
+
+  // REST polling is a fallback to WebSocket streaming. It keeps the monitor
+  // current when a browser/proxy rejects or drops the WebSocket connection.
+  useEffect(() => {
+    if (!taskId || status !== "running") return
+    let active = true
+    const poll = async () => {
+      try {
+        const task = await getTask(taskId)
+        if (active) {
+          applyTaskSnapshot(task, {
+            setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
+          })
+        }
+      } catch {
+        // A transient polling error must not discard the currently displayed task.
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => { void poll() }, 2000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [taskId, status])
+
   const onMessage = useCallback((msg: WsMessage) => {
     if (msg.type === "progress") {
       if (msg.step) setCurrentStep(msg.step)
@@ -93,22 +165,15 @@ export function App() {
     }
   }, [])
 
-  // Only keep WebSocket active while the task is running.
-  // When the task reaches a terminal state, pass null so the hook
-  // tears down the connection and stops initiating new ones.
   const wsTaskId = status === "running" ? taskId : null
   const { connected, sendCancel } = useWebSocket(wsTaskId, onMessage)
-
-  // Only surface the connected indicator while the task is running;
-  // prevents flicker from residual reconnection attempts after completion.
   const displayConnected = status === "running" && connected
 
   const startTask = useCallback(
     async (data: FormSubmitData, video?: File, bgm?: File) => {
-      // Persist form data so "New Run" preserves user input
       setFormData(data)
-      // Narration output is always English, independently of the UI language.
       const res = await createTask({ ...data, lang: "en" }, video, bgm)
+      try { window.localStorage.setItem(TASK_ID_STORAGE_KEY, res.task_id) } catch {}
       setTaskId(res.task_id)
       setStatus("running")
       setCurrentStep("")
@@ -116,18 +181,15 @@ export function App() {
       setArtifacts([])
       setError(null)
       setVideoPath(null)
+      setSection("monitor")
     },
     [],
   )
 
+  // "New Run" returns to the creation screen but deliberately keeps the last
+  // task ID, so the Task Monitor remains available until a new task replaces it.
   const resetTask = useCallback(() => {
-    setStatus("idle")
-    setTaskId(null)
-    setCurrentStep("")
-    setLogText("")
-    setArtifacts([])
-    setError(null)
-    setVideoPath(null)
+    setSection("create")
   }, [])
 
   const handleCancelTask = useCallback(() => {
@@ -154,21 +216,9 @@ export function App() {
   }, [taskId])
 
   const contextValue: TaskContextValue = {
-    status,
-    taskId,
-    currentStep,
-    logText,
-    artifacts,
-    error,
-    videoPath,
-    connected: displayConnected,
-    formData,
-    setFormData,
-    startTask,
-    resetTask,
-    cancelTask: handleCancelTask,
-    continueTask: handleContinueTask,
-    retryTask: handleRetryTask,
+    status, taskId, currentStep, logText, artifacts, error, videoPath,
+    connected: displayConnected, formData, setFormData, startTask, resetTask,
+    cancelTask: handleCancelTask, continueTask: handleContinueTask, retryTask: handleRetryTask,
   }
 
   return (
@@ -178,6 +228,7 @@ export function App() {
         <nav className="flex flex-wrap gap-2 border-b border-border bg-surface/30 px-4 py-3 sm:px-6">
           {([
             ["create", "Create"],
+            ["monitor", "Task Monitor"],
             ["library", "Media Library"],
             ["discovery", "Movie Discovery"],
             ["clips", "Clip Editor"],
@@ -197,8 +248,14 @@ export function App() {
         </nav>
         <main className="flex-1">
           {section === "create"
-            ? status === "idle" ? <CreatePanel /> : <MonitorPanel />
-            : section === "settings" ? <SettingsPanel /> : <StudioPanels section={section} />}
+            ? <CreatePanel />
+            : section === "monitor"
+              ? taskId ? <MonitorPanel /> : (
+                <div className="mx-auto max-w-4xl px-4 py-12 text-center text-slate-400">
+                  No saved task yet. Start a task from Create and it will appear here.
+                </div>
+              )
+              : section === "settings" ? <SettingsPanel /> : <StudioPanels section={section} />}
         </main>
         <Footer />
       </div>
