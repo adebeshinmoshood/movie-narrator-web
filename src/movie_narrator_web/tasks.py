@@ -40,7 +40,7 @@ class TaskInfo:
         self.output_dir = output_dir
         self.console = WebSocketConsole()
         self.controller = TaskController()
-        self.status: str = "running"  # running | done | failed | cancelled
+        self.status: str = "running"  # running | paused | done | failed | cancelled
         self.error: Optional[str] = None
         self.artifacts: list[str] = []
         self.video_path: Optional[str] = None
