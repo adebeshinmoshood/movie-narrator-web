@@ -217,8 +217,7 @@ class TaskManager:
                 except Exception:
                     _logger.exception("Could not save task checkpoint after failure")
             import traceback
-            info.set_terminal("failed", f"{e}\
-{traceback.format_exc()}")
+            info.set_terminal("failed", f"{e}" + "\\n" + traceback.format_exc())
         finally:
             for p in info.upload_paths:
                 try:
