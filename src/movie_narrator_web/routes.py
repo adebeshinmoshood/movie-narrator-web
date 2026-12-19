@@ -236,7 +236,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         if not isinstance(raw_path, str) or not isinstance(name, str):
             raise HTTPException(status_code=422, detail="A file path and new name are required")
         safe_name = Path(name).name.strip()
-        if not safe_name or safe_name in {".", ".."} or safe_name != name.strip():
+        if (not safe_name or safe_name in {".", ".."} or safe_name != name.strip() or "/" in name or "\\\\" in name):
             raise HTTPException(status_code=422, detail="Use a file name without directory components")
         try:
             source = resolve_managed_file(raw_path, _library_roots())
