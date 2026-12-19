@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from movie_narrator.contract import PipelineCancelled, sanitize_filename
+from movie_narrator.pipeline.errors import PipelinePaused
 from .console import WebSocketConsole
 from .controller import TaskController
 from .form import form_to_context_args, validate_form
@@ -43,6 +44,8 @@ class TaskInfo:
         self.error: Optional[str] = None
         self.artifacts: list[str] = []
         self.video_path: Optional[str] = None
+        self.context = None
+        self.retry_step: Optional[str] = None
         self.upload_paths: list[str] = []  # files to clean up after completion
         self._lock = threading.Lock()
 
@@ -165,11 +168,10 @@ class TaskManager:
         return task_id
 
     def _run_task(self, task_id: str, form_data, output_dir: Path) -> None:
-        """Run the pipeline in a background thread."""
+        """Run the pipeline and pause after exporting the script for review."""
         info = self._tasks[task_id]
-        # Keep cancellation signals received while this task is queued.
         info.console.clear()
-
+        ctx = None
         try:
             if info.controller.is_cancelled():
                 raise PipelineCancelled()
@@ -178,40 +180,129 @@ class TaskManager:
 
             kwargs = form_to_context_args(form_data)
             kwargs["output_dir"] = str(output_dir)
-            kwargs["services"] = None  # will be injected by build_context
-
+            kwargs["services"] = None
             ctx = build_context(**kwargs)
+            info.context = ctx
             ctx.services.console = info.console
-
-            # Controller is passed to run_pipeline as a kwarg (matching the
-            # CLI / Gradio pattern in pipeline/runner.py). Context has no
-            # ``controller`` field, so it cannot be stored on ctx.
+            # Human review checkpoint: never start TTS until the user continues.
+            ctx.metadata["pause_at"] = "export_script_md"
             run_pipeline(ctx, controller=info.controller)
             if info.controller.is_cancelled():
                 raise PipelineCancelled()
-
-            # Collect artifacts
             info.artifacts = collect_artifacts(ctx, output_dir)
             info.video_path = str(ctx.video_path) if ctx.video_path else None
+            info.context = None
             info.set_terminal("done")
-
+        except PipelinePaused:
+            info.artifacts = collect_artifacts(ctx, output_dir) if ctx is not None else []
+            info.retry_step = None
+            info.set_terminal("paused")
         except PipelineCancelled:
             info.set_terminal("cancelled")
-
         except Exception as e:
             if info.controller.is_cancelled():
                 info.set_terminal("cancelled")
                 return
+            if ctx is not None:
+                info.context = ctx
+                try:
+                    from movie_narrator.pipeline.runner import _save_pipeline_state, ordered_step_names
+                    _, _, failed_step = info.console.snapshot()
+                    names = ordered_step_names()
+                    index = names.index(failed_step) if failed_step in names else 0
+                    info.retry_step = failed_step if failed_step in names else names[0]
+                    previous = names[max(0, index - 1)]
+                    _save_pipeline_state(ctx, previous)
+                except Exception:
+                    _logger.exception("Could not save task checkpoint after failure")
             import traceback
-            info.set_terminal("failed", f"{e}\n{traceback.format_exc()}")
-
+            info.set_terminal("failed", f"{e}\\n{traceback.format_exc()}")
         finally:
-            # Best-effort cleanup of uploaded source files
             for p in info.upload_paths:
                 try:
                     Path(p).unlink(missing_ok=True)
                 except Exception:
                     pass
+
+    def continue_task(self, task_id: str) -> bool:
+        """Continue a script-reviewed task from the next pipeline step."""
+        info = self.get_task(task_id)
+        if info is None or info.status != "paused":
+            return False
+        with info._lock:
+            info.status = "running"
+            info.error = None
+        info.persist_state()
+        self._executor.submit(self._continue_task, task_id, False)
+        return True
+
+    def retry_task(self, task_id: str) -> bool:
+        """Retry only the failed pipeline step using its saved context checkpoint."""
+        info = self.get_task(task_id)
+        if info is None or info.status != "failed" or not info.retry_step:
+            return False
+        with info._lock:
+            info.status = "running"
+            info.error = None
+        info.persist_state()
+        self._executor.submit(self._continue_task, task_id, True)
+        return True
+
+    def _continue_task(self, task_id: str, retry: bool) -> None:
+        info = self._tasks[task_id]
+        try:
+            from movie_narrator.contract import run_pipeline
+            from movie_narrator.pipeline.runner import (
+                _load_pipeline_state, _save_pipeline_state, _next_step_after,
+                ordered_step_names, prepare_rerun,
+            )
+            ctx = info.context
+            state_path = info.output_dir / "pipeline_state.json"
+            completed_step = "export_script_md"
+            if ctx is None:
+                if not state_path.is_file():
+                    raise RuntimeError("Saved pipeline checkpoint is missing; this task cannot be resumed safely.")
+                ctx, completed_step = _load_pipeline_state(state_path)
+                info.context = ctx
+            ctx.services.console = info.console
+            info.controller.reset()
+
+            if retry:
+                failed_step = info.retry_step
+                if not failed_step:
+                    raise RuntimeError("No failed stage is available to retry.")
+                names = ordered_step_names()
+                index = names.index(failed_step)
+                previous = names[max(0, index - 1)]
+                prepare_rerun(ctx, previous, failed_step)
+                start_step = failed_step
+            else:
+                ctx.metadata.pop("pause_at", None)
+                start_step = _next_step_after("export_script_md")
+                if not start_step:
+                    raise RuntimeError("No pipeline step exists after script export.")
+
+            run_pipeline(ctx, controller=info.controller, start_step=start_step)
+            info.artifacts = collect_artifacts(ctx, info.output_dir)
+            info.video_path = str(ctx.video_path) if ctx.video_path else None
+            info.context = None
+            info.retry_step = None
+            info.set_terminal("done")
+        except PipelineCancelled:
+            info.set_terminal("cancelled")
+        except Exception as e:
+            if info.context is not None:
+                try:
+                    _, _, failed_step = info.console.snapshot()
+                    from movie_narrator.pipeline.runner import _save_pipeline_state, ordered_step_names
+                    names = ordered_step_names()
+                    index = names.index(failed_step) if failed_step in names else 0
+                    info.retry_step = failed_step if failed_step in names else names[0]
+                    _save_pipeline_state(info.context, names[max(0, index - 1)])
+                except Exception:
+                    _logger.exception("Could not save retry checkpoint")
+            import traceback
+            info.set_terminal("failed", f"{e}\\n{traceback.format_exc()}")
 
     def get_task(self, task_id: str) -> Optional[TaskInfo]:
         with self._lock:
@@ -258,7 +349,7 @@ class TaskManager:
                 status, error = "failed", "Task was interrupted when the server stopped."
             elif status == "cancelling":
                 status, error = "cancelled", "Task was cancelled when the server stopped."
-            if status not in {"done", "failed", "cancelled"}:
+            if status not in {"done", "failed", "cancelled", "paused"}:
                 continue
 
             def safe_file(raw: object) -> Optional[str]:
