@@ -18,6 +18,7 @@ class TaskCreateRequest(BaseModel):
     """
     movie: str = Field(..., description="Movie name")
     style: str = Field("Energetic, engaging, suspenseful movie recap", description="Narration style")
+    content_mode: str = Field("recap", pattern="^(recap|trailer|full_length)$", description="Narration mode")
     duration: int = Field(60, ge=5, le=1200, description="Target duration in seconds")
     voice: str = Field("", description="TTS voice name (empty = Settings default)")
     format: str = Field("16:9", pattern="^(16:9|9:16)$")
@@ -42,6 +43,7 @@ class TaskCreateRequest(BaseModel):
         return FormData(
             movie=self.movie,
             style=self.style,
+            content_mode=self.content_mode,
             duration=self.duration,
             voice=self.voice,
             format=self.format,
