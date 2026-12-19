@@ -37,7 +37,7 @@ def _base_form(**overrides) -> FormData:
         format="16:9",
         video_path=None,
         library_dir="",
-        research=False,
+        research=True,
         bgm_path=None,
         no_bgm=False,
         no_clips=False,
@@ -253,7 +253,7 @@ def test_task_create_request_defaults():
     assert req.voice == ""
     assert req.format == "16:9"
     assert req.library_dir == ""
-    assert req.research is False
+    assert req.research is True
     assert req.no_bgm is False
     assert req.no_clips is False
     assert req.strict is False
