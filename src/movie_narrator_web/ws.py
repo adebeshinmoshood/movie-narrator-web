@@ -51,7 +51,7 @@ async def task_ws_endpoint(websocket: WebSocket, task_id: str, manager: TaskMana
                 })
 
             # Check terminal state
-            if info.status in ("done", "failed", "cancelled"):
+            if info.status in ("done", "failed", "cancelled", "paused"):
                 status_dict = info.to_status_dict()
                 await websocket.send_json({
                     "type": "terminal",
