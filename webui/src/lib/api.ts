@@ -55,3 +55,21 @@ export function getWsUrl(taskId: string): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:"
   return `${proto}//${location.host}/ws/task/${taskId}`
 }
+
+
+export interface EdgeTtsVoice {
+  short_name: string
+  friendly_name: string
+  locale: string
+  gender: string
+}
+
+export async function getEdgeTtsVoices(): Promise<EdgeTtsVoice[]> {
+  const res = await fetch(`${API_BASE}/api/tts/voices`, { cache: "no-store" })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new Error(err.detail || `HTTP ${res.status}`)
+  }
+  const payload = await res.json()
+  return Array.isArray(payload.voices) ? payload.voices : []
+}
