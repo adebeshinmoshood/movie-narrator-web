@@ -6,8 +6,14 @@
 from __future__ import annotations
 
 import asyncio
-
+import json
+import os
+import re
+import subprocess
+import uuid
 from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from typing import Optional
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
@@ -267,5 +273,257 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         except OSError:
             raise HTTPException(status_code=500, detail="Could not delete library item") from None
         return {"deleted": str(target)}
+
+
+    def _task_video(info) -> Path:
+        if not info or not info.video_path:
+            raise HTTPException(status_code=404, detail="Task source video not found")
+        try:
+            return resolve_managed_file(info.video_path, [info.output_dir])
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Task video is outside its output directory") from None
+
+    def _ffmpeg() -> str:
+        from shutil import which
+        binary = which("ffmpeg")
+        if not binary:
+            raise HTTPException(status_code=503, detail="FFmpeg is not installed or not on PATH")
+        return binary
+
+    def _run_media_command(command: list[str]) -> None:
+        try:
+            result = subprocess.run(
+                command, capture_output=True, text=True, timeout=900, check=False
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(status_code=504, detail="Media operation timed out") from None
+        if result.returncode:
+            raise HTTPException(
+                status_code=500,
+                detail="FFmpeg could not complete the media operation. Check the source file and FFmpeg installation.",
+            )
+
+    @router.get("/discovery")
+    async def discover_movies(kind: str = "popular", query: str = "", page: int = 1):
+        """Search TMDB without enabling paid research or invoking an LLM."""
+        api_key = os.getenv("TMDB_API_KEY", "").strip()
+        if not api_key:
+            raise HTTPException(status_code=503, detail="Set TMDB_API_KEY to enable movie discovery")
+        if kind not in {"popular", "trending", "search"}:
+            raise HTTPException(status_code=422, detail="kind must be popular, trending, or search")
+        page = max(1, min(int(page), 5))
+        if kind == "search" and not query.strip():
+            raise HTTPException(status_code=422, detail="A search query is required")
+        if kind == "trending":
+            endpoint = "https://api.themoviedb.org/3/trending/movie/week"
+        elif kind == "search":
+            endpoint = "https://api.themoviedb.org/3/search/movie"
+        else:
+            endpoint = "https://api.themoviedb.org/3/movie/popular"
+        params = {"api_key": api_key, "page": page}
+        if kind == "search":
+            params["query"] = query.strip()[:120]
+        try:
+            req = Request(endpoint + "?" + urlencode(params), headers={"Accept": "application/json"})
+            with urlopen(req, timeout=12) as response:
+                payload = json.loads(response.read(2_000_000).decode("utf-8"))
+        except Exception:
+            raise HTTPException(status_code=502, detail="TMDB could not be reached") from None
+        return {
+            "page": payload.get("page", page),
+            "total_pages": min(payload.get("total_pages", 1), 5),
+            "results": [
+                {
+                    "id": item.get("id"),
+                    "title": item.get("title") or item.get("name") or "",
+                    "overview": (item.get("overview") or "")[:1200],
+                    "release_date": item.get("release_date") or "",
+                    "poster_path": item.get("poster_path"),
+                    "vote_average": item.get("vote_average"),
+                }
+                for item in payload.get("results", [])[:20]
+                if isinstance(item, dict)
+            ],
+        }
+
+    def _clip_manifest(info) -> tuple[Path, list[dict]]:
+        root = Path(info.output_dir).resolve() / "clips"
+        root.mkdir(parents=True, exist_ok=True)
+        manifest = root / "clips.json"
+        if manifest.is_symlink():
+            raise HTTPException(status_code=400, detail="Clip manifest is invalid")
+        if not manifest.exists():
+            return manifest, []
+        try:
+            manifest = resolve_managed_file(manifest, [root])
+            if manifest.stat().st_size > 1_000_000:
+                raise ValueError("manifest too large")
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            clips = data.get("clips", []) if isinstance(data, dict) else []
+            if not isinstance(clips, list):
+                raise ValueError("invalid clips list")
+            return manifest, [item for item in clips if isinstance(item, dict)]
+        except (OSError, ValueError, json.JSONDecodeError):
+            raise HTTPException(status_code=400, detail="Clip manifest is corrupt or unsafe") from None
+
+    def _save_clip_manifest(manifest: Path, clips: list[dict]) -> None:
+        temporary = manifest.with_suffix(".json.tmp")
+        try:
+            temporary.write_text(json.dumps({"clips": clips}, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(temporary, manifest)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            raise HTTPException(status_code=500, detail="Could not save clip metadata") from None
+
+    def _render_clip(source: Path, target: Path, start: float, end: float, aspect: str) -> None:
+        duration = end - start
+        if start < 0 or duration < 1 or duration > 600:
+            raise HTTPException(status_code=422, detail="Clip must be between 1 and 600 seconds")
+        if aspect not in {"9:16", "16:9", "1:1"}:
+            raise HTTPException(status_code=422, detail="Unsupported clip aspect ratio")
+        vf = {
+            "9:16": "scale=-2:1920,crop=1080:1920",
+            "16:9": "scale=1920:-2,crop=1920:1080",
+            "1:1": "scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080",
+        }[aspect]
+        _run_media_command([
+            _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", f"{start:.3f}", "-i", str(source), "-t", f"{duration:.3f}",
+            "-vf", vf, "-c:v", "libx264", "-preset", "veryfast",
+            "-crf", "23", "-c:a", "aac", "-movflags", "+faststart", str(target),
+        ])
+
+    @router.get("/clips/{task_id}")
+    async def list_task_clips(task_id: str):
+        info = manager.get_task(task_id)
+        if not info:
+            raise HTTPException(status_code=404, detail="Task not found")
+        _, clips = _clip_manifest(info)
+        safe = []
+        root = Path(info.output_dir).resolve() / "clips"
+        for item in clips:
+            clip_id = item.get("id")
+            if not isinstance(clip_id, str) or not re.fullmatch(r"[a-f0-9]{12}", clip_id):
+                continue
+            try:
+                path = resolve_managed_file(root / f"{clip_id}.mp4", [root])
+            except ValueError:
+                continue
+            safe.append({**{k: v for k, v in item.items() if k != "path"}, "path": str(path)})
+        return {"clips": safe}
+
+    @router.post("/clips/{task_id}")
+    async def create_task_clips(task_id: str, request: dict = Body(...)):
+        info = manager.get_task(task_id)
+        if not info or info.status == "running":
+            raise HTTPException(status_code=409, detail="Task must be finished before editing clips")
+        source = _task_video(info)
+        start = request.get("start")
+        end = request.get("end")
+        aspect = request.get("aspect", "9:16")
+        if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
+            raise HTTPException(status_code=422, detail="Numeric start and end times are required")
+        manifest, clips = _clip_manifest(info)
+        if len(clips) >= 100:
+            raise HTTPException(status_code=409, detail="This task already has 100 clips")
+        clip_id = uuid.uuid4().hex[:12]
+        root = Path(info.output_dir).resolve() / "clips"
+        target = root / f"{clip_id}.mp4"
+        _render_clip(source, target, float(start), float(end), aspect)
+        item = {"id": clip_id, "start": float(start), "end": float(end), "aspect": aspect, "name": str(request.get("name") or f"Clip {len(clips)+1}")[:100]}
+        clips.append(item)
+        _save_clip_manifest(manifest, clips)
+        return {"clip": {**item, "path": str(target)}}
+
+    @router.post("/clips/{task_id}/{clip_id}/regenerate")
+    async def regenerate_task_clip(task_id: str, clip_id: str, request: dict = Body(...)):
+        if not re.fullmatch(r"[a-f0-9]{12}", clip_id):
+            raise HTTPException(status_code=404, detail="Clip not found")
+        info = manager.get_task(task_id)
+        if not info or info.status == "running":
+            raise HTTPException(status_code=409, detail="Task must be finished before editing clips")
+        source = _task_video(info)
+        manifest, clips = _clip_manifest(info)
+        item = next((x for x in clips if x.get("id") == clip_id), None)
+        if not item:
+            raise HTTPException(status_code=404, detail="Clip not found")
+        start = request.get("start", item.get("start"))
+        end = request.get("end", item.get("end"))
+        aspect = request.get("aspect", item.get("aspect", "9:16"))
+        if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
+            raise HTTPException(status_code=422, detail="Numeric start and end times are required")
+        root = Path(info.output_dir).resolve() / "clips"
+        target = root / f"{clip_id}.mp4"
+        _render_clip(source, target, float(start), float(end), aspect)
+        item.update({"start": float(start), "end": float(end), "aspect": aspect})
+        _save_clip_manifest(manifest, clips)
+        return {"clip": {**item, "path": str(target)}}
+
+    @router.delete("/clips/{task_id}/{clip_id}")
+    async def delete_task_clip(task_id: str, clip_id: str, confirmed: bool = False):
+        if confirmed is not True or not re.fullmatch(r"[a-f0-9]{12}", clip_id):
+            raise HTTPException(status_code=409, detail="Explicit clip deletion confirmation is required")
+        info = manager.get_task(task_id)
+        if not info:
+            raise HTTPException(status_code=404, detail="Task not found")
+        manifest, clips = _clip_manifest(info)
+        item = next((x for x in clips if x.get("id") == clip_id), None)
+        if not item:
+            raise HTTPException(status_code=404, detail="Clip not found")
+        root = Path(info.output_dir).resolve() / "clips"
+        try:
+            target = resolve_managed_file(root / f"{clip_id}.mp4", [root])
+            target.unlink()
+        except ValueError:
+            pass
+        clips = [x for x in clips if x.get("id") != clip_id]
+        _save_clip_manifest(manifest, clips)
+        return {"deleted": clip_id}
+
+    @router.post("/thumbnail/{task_id}")
+    async def create_task_thumbnail(task_id: str, request: dict = Body(default={})):
+        info = manager.get_task(task_id)
+        if not info or info.status == "running":
+            raise HTTPException(status_code=409, detail="Task must be finished before thumbnail creation")
+        source = _task_video(info)
+        timestamp = request.get("timestamp", 0)
+        if not isinstance(timestamp, (int, float)) or timestamp < 0 or timestamp > 86400:
+            raise HTTPException(status_code=422, detail="Thumbnail timestamp must be between 0 and 86400 seconds")
+        output = Path(info.output_dir).resolve() / "thumbnail.jpg"
+        _run_media_command([
+            _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
+            "-ss", f"{float(timestamp):.3f}", "-i", str(source),
+            "-frames:v", "1", "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2",
+            "-q:v", "2", str(output),
+        ])
+        return {"thumbnail": str(output), "width": 1280, "height": 720}
+
+    @router.get("/publishing/package/{task_id}")
+    async def publishing_package(task_id: str):
+        info = manager.get_task(task_id)
+        if not info or info.status == "running":
+            raise HTTPException(status_code=409, detail="Task must be finished before packaging")
+        video = _task_video(info)
+        metadata = {
+            "title": video.stem[:100],
+            "description": "Created with Movie Narrator. Review all rights and platform requirements before publishing.",
+            "tags": [],
+            "video": str(video),
+            "platforms": {
+                "youtube": {"configured": bool(os.getenv("MN_YOUTUBE_CLIENT_ID") and os.getenv("MN_YOUTUBE_CLIENT_SECRET")), "upload_enabled": False},
+                "tiktok": {"configured": bool(os.getenv("MN_TIKTOK_CLIENT_KEY") and os.getenv("MN_TIKTOK_CLIENT_SECRET")), "upload_enabled": False},
+            },
+            "note": "Direct publishing is disabled until OAuth state validation, secure token storage, and resumable upload confirmation are configured.",
+        }
+        package_path = Path(info.output_dir).resolve() / "publishing_package.json"
+        package_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+        return metadata
+
+    @router.get("/publishing/platforms")
+    async def publishing_platform_status():
+        return {
+            "youtube": {"configured": bool(os.getenv("MN_YOUTUBE_CLIENT_ID") and os.getenv("MN_YOUTUBE_CLIENT_SECRET")), "connected": False, "upload_enabled": False},
+            "tiktok": {"configured": bool(os.getenv("MN_TIKTOK_CLIENT_KEY") and os.getenv("MN_TIKTOK_CLIENT_SECRET")), "connected": False, "upload_enabled": False},
+        }
 
     return router
