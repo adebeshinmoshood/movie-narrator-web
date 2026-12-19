@@ -17,7 +17,7 @@ def _base_form(**overrides) -> FormData:
         format="16:9",
         video_path=None,
         library_dir="",
-        research=False,
+        research=True,
         bgm_path=None,
         no_bgm=False,
         no_clips=False,
@@ -96,6 +96,10 @@ class TestValidateForm:
 
 
 class TestFormToContextArgs:
+    def test_research_enabled_by_default(self):
+        args = form_to_context_args(_base_form())
+        assert args["research"] is True
+
     def test_empty_advanced_params_yield_none_params(self):
         """Critical: empty = no override. params should be None."""
         args = form_to_context_args(_base_form())
