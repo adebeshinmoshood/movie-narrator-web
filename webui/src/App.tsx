@@ -50,6 +50,8 @@ export interface TaskContextValue {
   startTask: (data: FormSubmitData, video?: File, bgm?: File) => Promise<void>
   resetTask: () => void
   cancelTask: () => void
+  continueTask: () => void
+  retryTask: () => void
 }
 
 export const TaskContext = createContext<TaskContextValue | null>(null)
@@ -164,6 +166,8 @@ export function App() {
     startTask,
     resetTask,
     cancelTask: handleCancelTask,
+    continueTask: handleContinueTask,
+    retryTask: handleRetryTask,
   }
 
   return (
