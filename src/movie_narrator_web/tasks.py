@@ -10,6 +10,10 @@ WebSocketConsole and TaskController for progress streaming and cancel.
 
 from __future__ import annotations
 
+import json
+import logging
+import os
+import re
 import shutil
 import threading
 import uuid
@@ -23,6 +27,8 @@ from .controller import TaskController
 from .form import form_to_context_args, validate_form
 from .models import TaskCreateRequest
 from .utils import collect_artifacts
+
+_logger = logging.getLogger(__name__)
 
 
 class TaskInfo:
@@ -47,16 +53,39 @@ class TaskInfo:
                 error = None
             self.status = status
             self.error = error
+        self.persist_state()
 
-    def to_status_dict(self) -> dict:
+    def persist_state(self) -> None:
+        """Atomically save a small task manifest for restart recovery."""
         with self._lock:
+            payload = {
+                "task_id": self.task_id,
+                "status": self.status,
+                "error": self.error,
+                "artifacts": list(self.artifacts),
+                "video_path": self.video_path,
+            }
+        _, log_text, current_step = self.console.snapshot()
+        payload["log"] = log_text[-200000:]
+        payload["current_step"] = current_step
+        temporary = self.output_dir / "task.json.tmp"
+        manifest = self.output_dir / "task.json"
+        try:
+            temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            os.replace(temporary, manifest)
+        except OSError:
+            _logger.exception("Could not persist task state for %s", self.task_id)
+            temporary.unlink(missing_ok=True)
+
+    def to_status_dict(self) -> dict:        with self._lock:
             # Extract current_step from console snapshot (the pipeline
             # runner updates it via console.step(), not via update_step()).
-            _, _, step = self.console.snapshot()
+            _, log_text, step = self.console.snapshot()
             return {
                 "task_id": self.task_id,
                 "status": self.status,
                 "current_step": step,
+                "log": log_text,
                 "error": self.error,
                 "artifacts": self.artifacts,
                 "video_path": self.video_path,
@@ -124,6 +153,9 @@ class TaskManager:
         with self._lock:
             self._tasks[task_id] = info
 
+        # Persist the initial state so a restart can identify interrupted tasks.
+        info.persist_state()
+
         # Submit to thread pool
         self._executor.submit(self._run_task, task_id, form_data, output_dir)
         return task_id
@@ -179,8 +211,83 @@ class TaskManager:
 
     def get_task(self, task_id: str) -> Optional[TaskInfo]:
         with self._lock:
-            return self._tasks.get(task_id)
+            known = self._tasks.get(task_id)
+        return known if known is not None else self.load_task(task_id)
 
+    def load_task(self, task_id: str) -> Optional[TaskInfo]:
+        """Restore a saved task while restricting all paths to its task directory."""
+        if not re.fullmatch(r"[a-f0-9]{12}", task_id):
+            return None
+        base = self._base_output_dir.resolve()
+        if not base.is_dir():
+            return None
+        for movie_dir in base.iterdir():
+            if movie_dir.is_symlink() or not movie_dir.is_dir():
+                continue
+            task_dir = movie_dir / task_id
+            if task_dir.is_symlink() or not task_dir.is_dir():
+                continue
+            try:
+                task_root = task_dir.resolve(strict=True)
+                if not task_root.is_relative_to(base):
+                    continue
+            except OSError:
+                continue
+            manifest = task_dir / "task.json"
+            if manifest.is_symlink() or not manifest.is_file():
+                continue
+            try:
+                payload = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(payload, dict) or payload.get("task_id") != task_id:
+                continue
+            status = payload.get("status")
+            error = payload.get("error")
+            if status == "running":
+                status, error = "failed", "Task was interrupted when the server stopped."
+            elif status == "cancelling":
+                status, error = "cancelled", "Task was cancelled when the server stopped."
+            if status not in {"done", "failed", "cancelled"}:
+                continue
+
+            def safe_file(raw: object) -> Optional[str]:
+                if not isinstance(raw, str) or not raw:
+                    return None
+                candidate = Path(raw)
+                if not candidate.is_absolute():
+                    candidate = task_dir / candidate
+                try:
+                    resolved = candidate.resolve(strict=True)
+                    if resolved.is_relative_to(task_root) and resolved.is_file():
+                        return str(resolved)
+                except (OSError, RuntimeError):
+                    return None
+                return None
+
+            info = TaskInfo(task_id, task_dir)
+            info.status = status
+            info.error = error if isinstance(error, str) else None
+            saved_log = payload.get("log")
+            saved_step = payload.get("current_step")
+            info.console.restore(saved_log[-200000:] if isinstance(saved_log, str) else "", saved_step if isinstance(saved_step, str) else "")
+            saved_artifacts = payload.get("artifacts")
+            if isinstance(saved_artifacts, list):
+                info.artifacts = [
+                    valid for item in saved_artifacts[:500]
+                    if (valid := safe_file(item)) is not None
+                ]
+            info.video_path = safe_file(payload.get("video_path"))
+            if info.video_path is None:
+                for candidate in sorted(task_dir.glob("*.mp4"), reverse=True):
+                    info.video_path = safe_file(str(candidate))
+                    if info.video_path:
+                        break
+            if not info.artifacts:
+                info.artifacts = [str(p.resolve()) for p in task_dir.iterdir() if p.is_file() and not p.is_symlink()]
+            with self._lock:
+                return self._tasks.setdefault(task_id, info)
+        return None
     def cancel_task(self, task_id: str) -> bool:
         info = self.get_task(task_id)
         if info is None:
@@ -192,4 +299,5 @@ class TaskManager:
                 return True
             info.status = "cancelling"
             info.controller.cancel()
+        info.persist_state()
         return True
