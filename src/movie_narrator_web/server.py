@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -41,7 +41,7 @@ def create_app() -> FastAPI:
 
     # WebSocket
     @app.websocket("/ws/task/{task_id}")
-    async def ws_endpoint(websocket, task_id: str):
+    async def ws_endpoint(websocket: WebSocket, task_id: str):
         await task_ws_endpoint(websocket, task_id, manager)
 
     # Health check
