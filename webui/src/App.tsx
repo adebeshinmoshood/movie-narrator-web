@@ -39,6 +39,7 @@ const DEFAULT_FORM: FormSubmitData = {
   narration_preset: "",
   translate_provider: "",
   lang: "en",
+  reference_params: "",
 }
 
 export interface TaskContextValue {
@@ -102,9 +103,13 @@ export function App() {
       }
     }
     const handleReferencePreset = (event: Event) => {
-      const preset = (event as CustomEvent<string>).detail
-      if (typeof preset === "string" && preset.trim()) {
-        setFormData((previous) => ({ ...previous, narration_preset: preset.trim() }))
+      const detail = (event as CustomEvent<{ preset: string; params: Record<string, unknown> }>).detail
+      if (detail && typeof detail.preset === "string" && detail.preset.trim()) {
+        setFormData((previous) => ({
+          ...previous,
+          narration_preset: detail.preset.trim(),
+          reference_params: JSON.stringify(detail.params || {}),
+        }))
         setSection("create")
       }
     }
