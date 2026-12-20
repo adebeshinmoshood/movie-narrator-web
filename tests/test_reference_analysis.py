@@ -13,6 +13,10 @@ def test_reference_analysis_returns_style_metrics_without_llm(monkeypatch, tmp_p
     metrics = SimpleNamespace(
         duration_sec=90.0,
         sentence_count=18,
+        transcription_status="ok",
+        transcription_backend="faster-whisper",
+        detected_language="en",
+        transcription_error="",
         scene_count=24,
         sentences_per_minute=12.0,
         cuts_per_minute=16.0,
@@ -35,6 +39,8 @@ def test_reference_analysis_returns_style_metrics_without_llm(monkeypatch, tmp_p
     assert payload["preset"] == "douyin-fast"
     assert payload["params"] == {"match_topk": 8}
     assert payload["metrics"]["duration_sec"] == 90.0
+    assert payload["metrics"]["transcription_status"] == "ok"
+    assert payload["metrics"]["detected_language"] == "en"
     assert payload["llm_calls"] == 0
     analyze.assert_called_once()
     assert not list((tmp_path / "output" / "_uploads").glob("reference_*"))

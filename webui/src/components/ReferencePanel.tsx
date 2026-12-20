@@ -4,6 +4,10 @@ type AnalysisResult = {
   metrics: {
     duration_sec: number
     sentence_count: number
+    transcription_status: string
+    transcription_backend: string
+    detected_language: string
+    transcription_error: string
     scene_count: number
     sentences_per_minute: number
     cuts_per_minute: number
@@ -107,10 +111,31 @@ export function ReferencePanel() {
             Use preset in Create
           </button>
         </div>
+        {result.metrics.transcription_status !== "ok" ? (
+          <div role="status" className="rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">
+            <p className="font-medium">
+              {result.metrics.transcription_status === "no_speech"
+                ? "No speech was detected in this video."
+                : "Speech transcription is unavailable."}
+            </p>
+            {result.metrics.transcription_error && (
+              <p className="mt-1 text-xs text-amber-300">{result.metrics.transcription_error}</p>
+            )}
+            <p className="mt-1 text-xs text-amber-300">
+              Install the optional speech-recognition dependencies to measure narration rhythm.
+              Scene detection results are still available.
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs text-emerald-300">
+            Speech detected{result.metrics.detected_language ? ` · Language: ${result.metrics.detected_language}` : ""}
+            {result.metrics.transcription_backend ? ` · ${result.metrics.transcription_backend}` : ""}
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {[
             ["Duration", `${result.metrics.duration_sec.toFixed(1)} sec`],
-            ["Sentences", String(result.metrics.sentence_count)],
+            ["Speech segments", String(result.metrics.sentence_count)],
             ["Scenes", String(result.metrics.scene_count)],
             ["Sentences / min", result.metrics.sentences_per_minute.toFixed(1)],
             ["Cuts / min", result.metrics.cuts_per_minute.toFixed(1)],
