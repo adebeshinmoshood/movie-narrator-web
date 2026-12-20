@@ -180,9 +180,10 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             raise HTTPException(status_code=422, detail="Unsupported AI provider.")
         if not model or len(model) > 200 or any(ch in model for ch in "\r\n"):
             raise HTTPException(status_code=422, detail="Enter a valid model ID.")
-        # OpenRouter model IDs are provider-managed; do not reject a model
-        # family here. The selected ID is validated by the provider connection
-        # and actual generation request, not by this UI allowlist.
+        # Movie Narrator uses one approved OpenRouter model to avoid accidental
+        # Qwen/local-model selection and unexpected model-cost behavior.
+        if provider == "openrouter":
+            model = "deepseek/deepseek-v4.1-flash-1017"
 
         user_dir = Path.home() / ".movie-narrator"
         user_dir.mkdir(parents=True, exist_ok=True)
@@ -794,6 +795,28 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             except OSError:
                 pass
         return {"thumbnail": str(output), "width": 1280, "height": 720}
+
+    @router.get("/thumbnail/{task_id}/file")
+    async def download_task_thumbnail(task_id: str):
+        info = _require_completed_task(task_id)
+        target = _safe_output_path(info, "thumbnail.jpg")
+        try:
+            safe_target = resolve_managed_file(target, [info.output_dir])
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Thumbnail not found") from None
+        return FileResponse(safe_target, media_type="image/jpeg", filename="movie-narrator-thumbnail.jpg")
+
+    @router.get("/clips/{task_id}/{clip_id}/file")
+    async def download_task_clip(task_id: str, clip_id: str):
+        if not re.fullmatch(r"[a-f0-9]{12}", clip_id):
+            raise HTTPException(status_code=404, detail="Clip not found")
+        info = _require_completed_task(task_id)
+        root = _clips_root(info)
+        try:
+            target = resolve_managed_file(root / f"{clip_id}.mp4", [root])
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Clip not found") from None
+        return FileResponse(target, media_type="video/mp4", filename=f"movie-narrator-clip-{clip_id}.mp4")
 
     @router.get("/publishing/package/{task_id}")
     async def publishing_package(task_id: str):

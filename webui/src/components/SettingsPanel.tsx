@@ -96,7 +96,7 @@ export function SettingsPanel() {
 
           <label className="block space-y-1 text-sm text-slate-300">
             <span>Model ID</span>
-            <input value={model} onChange={event => setModel(event.target.value)} spellCheck={false} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100" />
+            <input value={provider === "openrouter" ? "deepseek/deepseek-v4.1-flash-1017" : model} onChange={event => setModel(event.target.value)} readOnly={provider === "openrouter"} spellCheck={false} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100" />
           </label>
 
           <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-sm">
@@ -112,7 +112,7 @@ export function SettingsPanel() {
             <button onClick={test} disabled={testing || loading} className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 disabled:opacity-50">{testing ? "Testing…" : "Test connection"}</button>
             <button onClick={() => void load()} disabled={loading} className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 disabled:opacity-50">Reload</button>
           </div>
-          <p className="text-xs text-slate-500">The connection test checks the provider's model-list endpoint only. It does not generate narration or consume model output tokens.</p>
+          <p className="text-xs text-slate-500">OpenRouter is locked to the project's DeepSeek model. The connection test checks the provider's model-list endpoint only; it does not generate narration or consume model output tokens.</p>
         </>}
         {message && <p role="status" className="text-sm text-emerald-400">{message}</p>}
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}

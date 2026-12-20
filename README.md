@@ -100,3 +100,8 @@ contract layer (`movie_narrator.contract`). No internal module imports.
 ## License
 
 Licensed under the [AGPL-3.0-or-later](LICENSE) License.
+
+
+## Private core repository access in GitHub Actions
+
+This web repository is public, while the matching Movie Narrator core repository is private. Add an Actions repository secret named `CORE_REPOSITORY_READ_TOKEN`, using a fine-grained personal access token restricted to `adebeshinmoshood/movie-narrator` with **Contents: read-only** permission. The token is used only by the workflow checkout step and is never written to the repository or printed in logs. Without this secret, the web test workflow stops with an explicit setup error rather than silently testing against a different upstream core.
