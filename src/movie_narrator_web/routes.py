@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -23,6 +24,8 @@ from fastapi.responses import FileResponse
 from .models import CancelResponse, TaskCreateRequest, TaskCreateResponse, TaskStatusResponse
 from .tasks import TaskManager
 from .path_safety import resolve_managed_file
+_logger = logging.getLogger(__name__)
+
 from .utils import (
     BGM_EXTENSIONS,
     MAX_BGM_SIZE,
@@ -121,7 +124,6 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         except (FileNotFoundError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except Exception as exc:
-            _logger = __import__("logging").getLogger(__name__)
             _logger.exception("Reference video analysis failed")
             raise HTTPException(
                 status_code=500,
