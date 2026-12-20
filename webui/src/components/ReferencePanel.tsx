@@ -101,7 +101,7 @@ export function ReferencePanel() {
           </div>
           <button
             type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent("mn:use-reference-preset", { detail: result.preset }))}
+            onClick={() => window.dispatchEvent(new CustomEvent("mn:use-reference-preset", { detail: { preset: result.preset, params: result.params } }))}
             className="rounded-lg bg-pink-600 px-3 py-2 text-sm font-medium text-white"
           >
             Use preset in Create
