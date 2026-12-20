@@ -110,6 +110,11 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
                 "metrics": {
                     "duration_sec": metrics.duration_sec,
                     "sentence_count": metrics.sentence_count,
+                    "transcript_segments": [
+                        {"start": float(segment.get("start", 0.0)), "end": float(segment.get("end", 0.0)), "text": str(segment.get("text", "")).strip()}
+                        for segment in metrics.transcript_segments
+                        if isinstance(segment, dict) and str(segment.get("text", "")).strip()
+                    ],
                     "transcription_status": metrics.transcription_status,
                     "transcription_backend": metrics.transcription_backend,
                     "detected_language": metrics.detected_language,
