@@ -33,6 +33,8 @@ export function StudioPanels({ section }: { section: Section }) {
   const [packageData, setPackageData] = useState<Record<string, unknown> | null>(null)
   const [thumbnailReady, setThumbnailReady] = useState(false)
 
+  useEffect(() => { setThumbnailReady(false) }, [taskId])
+
   useEffect(() => {
     if (section !== "library") return
     api<{items: LibraryItem[]}>("/api/library").then(data => setItems(data.items)).catch(e => setError(e.message))
