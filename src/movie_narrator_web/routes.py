@@ -110,6 +110,10 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
                 "metrics": {
                     "duration_sec": metrics.duration_sec,
                     "sentence_count": metrics.sentence_count,
+                    "transcription_status": metrics.transcription_status,
+                    "transcription_backend": metrics.transcription_backend,
+                    "detected_language": metrics.detected_language,
+                    "transcription_error": metrics.transcription_error,
                     "scene_count": metrics.scene_count,
                     "sentences_per_minute": round(metrics.sentences_per_minute, 2),
                     "cuts_per_minute": round(metrics.cuts_per_minute, 2),
