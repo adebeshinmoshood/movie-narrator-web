@@ -257,10 +257,28 @@ class TaskManager:
         return True
 
     def retry_task(self, task_id: str) -> bool:
-        """Retry only the failed pipeline step using its saved context checkpoint."""
+        """Retry the failed pipeline step, recovering it from the checkpoint if needed."""
         info = self.get_task(task_id)
-        if info is None or info.status != "failed" or not info.retry_step:
+        if info is None or info.status != "failed":
             return False
+
+        # Older/interrupted task manifests may not contain retry_step even
+        # though pipeline_state.json has the last completed stage. Recover the
+        # next stage from that checkpoint instead of making the Retry button a
+        # dead end after a server restart or an older task manifest.
+        if not info.retry_step:
+            state_path = info.output_dir / "pipeline_state.json"
+            if state_path.is_file():
+                try:
+                    _, completed_step = load_pipeline_state(state_path)
+                    recovered_step = next_step_after(completed_step)
+                    if recovered_step:
+                        info.retry_step = recovered_step
+                except Exception:
+                    _logger.exception("Could not recover retry stage from checkpoint for %s", task_id)
+        if not info.retry_step:
+            return False
+
         with info._lock:
             info.status = "running"
             info.error = None
