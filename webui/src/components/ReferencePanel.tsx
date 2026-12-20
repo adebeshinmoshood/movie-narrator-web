@@ -4,6 +4,7 @@ type AnalysisResult = {
   metrics: {
     duration_sec: number
     sentence_count: number
+    transcript_segments: Array<{ start: number; end: number; text: string }>
     transcription_status: string
     transcription_backend: string
     detected_language: string
@@ -18,6 +19,13 @@ type AnalysisResult = {
   params: Record<string, number | string | boolean>
   report: string
   llm_calls: number
+}
+
+function formatTimestamp(seconds: number): string {
+  const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0)
+  const minutes = Math.floor(safe / 60)
+  const remainder = safe - minutes * 60
+  return String(minutes).padStart(2, "0") + ":" + remainder.toFixed(1).padStart(4, "0")
 }
 
 export function ReferencePanel() {
@@ -146,6 +154,24 @@ export function ReferencePanel() {
               <p className="mt-1 text-lg font-semibold text-slate-100">{value}</p>
             </div>
           ))}
+        </div>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-medium text-slate-200">Detected narration sentences</h4>
+            <span className="text-xs text-slate-500">{result.metrics.transcript_segments.length} transcript segments</span>
+          </div>
+          {result.metrics.transcript_segments.length > 0 ? (
+            <ol className="max-h-96 space-y-2 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              {result.metrics.transcript_segments.map((segment, index) => (
+                <li key={String(segment.start) + "-" + index} className="flex gap-3 border-b border-slate-800/70 pb-2 last:border-0 last:pb-0">
+                  <span className="shrink-0 font-mono text-xs text-pink-300">{formatTimestamp(segment.start)}–{formatTimestamp(segment.end)}</span>
+                  <p className="min-w-0 text-sm leading-relaxed text-slate-200">{segment.text}</p>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="rounded-lg border border-slate-800 bg-slate-950/40 p-3 text-sm text-slate-500">No sentence transcript is available for this reference video.</p>
+          )}
         </div>
         <div>
           <h4 className="mb-2 text-sm font-medium text-slate-200">Derived pipeline parameters</h4>
