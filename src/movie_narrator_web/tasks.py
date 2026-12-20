@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from movie_narrator.contract import (
-    PipelineCancelled, PipelinePaused, sanitize_filename,
+    PipelineCancelled, PipelinePaused, check_version, sanitize_filename,
     load_pipeline_state, next_step_after, ordered_step_names,
     prepare_pipeline_rerun, save_pipeline_state,
 )
@@ -31,6 +31,8 @@ from .controller import TaskController
 from .form import form_to_context_args, validate_form
 from .models import TaskCreateRequest
 from .utils import collect_artifacts
+
+check_version((1, 5, 0))
 
 _logger = logging.getLogger(__name__)
 
