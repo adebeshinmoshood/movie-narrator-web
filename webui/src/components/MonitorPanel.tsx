@@ -43,7 +43,7 @@ export function MonitorPanel() {
                   ) : (
                     <>
                       <WifiOff className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.5} />
-                      <span className="text-slate-400">{t("monitor.disconnected")}</span>
+                      <span className="text-slate-400">Reconnecting…</span>
                     </>
                   )}
                 </div>
