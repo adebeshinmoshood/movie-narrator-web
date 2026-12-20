@@ -26,6 +26,7 @@ export function useWebSocket(taskId: string | null, onMessage: (msg: WsMessage) 
     try {
       ws = new WebSocket(getWsUrl(taskId))
     } catch {
+      setConnecting(false)
       setConnected(false)
       if (shouldReconnect.current) {
         reconnectTimer.current = window.setTimeout(() => {
@@ -52,14 +53,18 @@ export function useWebSocket(taskId: string | null, onMessage: (msg: WsMessage) 
       setConnecting(false)
       if (wsRef.current !== ws) return
       setConnected(true)
-      ws.send(JSON.stringify({ action: "subscribe" }))
+      try {
+        ws.send(JSON.stringify({ action: "subscribe" }))
+      } catch {
+        ws.close()
+      }
     }
 
     ws.onmessage = (e) => {
       if (wsRef.current !== ws) return
       try {
         const msg: WsMessage = JSON.parse(e.data)
-        onMessage(msg)
+        if (msg.type !== "heartbeat") onMessage(msg)
       } catch {
         // Ignore malformed progress messages; REST polling remains available.
       }
