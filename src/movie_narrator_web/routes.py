@@ -88,7 +88,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             raise HTTPException(status_code=422, detail="Upload a reference video.")
         try:
             reference_path = save_upload(
-                video, upload_dir, prefix="reference_",
+                video, upload_dir, prefix=f"reference_{uuid.uuid4().hex[:8]}_",
                 max_size=MAX_VIDEO_SIZE,
                 allowed_extensions=VIDEO_EXTENSIONS,
             )
