@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -32,6 +33,8 @@ from .utils import (
     save_upload,
     zip_artifacts,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
@@ -71,6 +74,63 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
                 if isinstance(voice, dict) and voice.get("ShortName")
             ]
         }
+
+    @router.post("/reference/analyze")
+    async def analyze_reference_video(
+        video: UploadFile = File(...),
+        scene_threshold: float = Form(27.0),
+    ):
+        """Analyze a reference video's pacing and derive a compatible narration preset.
+
+        This is an explicit, user-triggered local analysis. It does not call an
+        LLM, create a narration task, or modify the user's provider settings.
+        """
+        if not math.isfinite(scene_threshold) or not 0 <= scene_threshold <= 100:
+            raise HTTPException(status_code=422, detail="Scene threshold must be between 0 and 100.")
+        if not video or not video.filename:
+            raise HTTPException(status_code=422, detail="Upload a reference video.")
+        try:
+            reference_path = save_upload(
+                video, upload_dir, prefix=f"reference_{uuid.uuid4().hex[:8]}_",
+                max_size=MAX_VIDEO_SIZE,
+                allowed_extensions=VIDEO_EXTENSIONS,
+            )
+        except UploadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+        try:
+            from movie_narrator.imitate import (
+                analyze_reference, metrics_to_params, metrics_to_preset_name,
+                format_analysis_report,
+            )
+            metrics = await asyncio.to_thread(
+                analyze_reference, reference_path, scene_threshold=scene_threshold
+            )
+            return {
+                "metrics": {
+                    "duration_sec": metrics.duration_sec,
+                    "sentence_count": metrics.sentence_count,
+                    "scene_count": metrics.scene_count,
+                    "sentences_per_minute": round(metrics.sentences_per_minute, 2),
+                    "cuts_per_minute": round(metrics.cuts_per_minute, 2),
+                    "avg_segment_duration": round(metrics.avg_segment_duration, 2),
+                    "avg_scene_duration": round(metrics.avg_scene_duration, 2),
+                },
+                "preset": metrics_to_preset_name(metrics),
+                "params": metrics_to_params(metrics),
+                "report": format_analysis_report(metrics),
+                "llm_calls": 0,
+            }
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception as exc:
+            _logger.exception("Reference video analysis failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Reference analysis failed. Check that FFmpeg and the optional scene/transcription dependencies are available.",
+            ) from exc
+        finally:
+            Path(reference_path).unlink(missing_ok=True)
 
     def _llm_settings_payload():
         """Return active provider details without exposing API credentials."""
@@ -188,6 +248,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         translate_retries: Optional[int] = Form(None),
         narration_preset: str = Form(""),
         lang: str = Form("en"),
+        reference_params: str = Form(""),
         video: Optional[UploadFile] = File(None),
         bgm: Optional[UploadFile] = File(None),
     ):
@@ -218,7 +279,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             scene_threshold=scene_threshold, match_min_score=match_min_score,
             translate_provider=translate_provider, translate_retries=translate_retries,
             narration_preset=narration_preset,
-            lang=lang,
+            lang=lang, reference_params=reference_params,
         )
 
         try:

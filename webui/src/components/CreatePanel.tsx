@@ -54,6 +54,21 @@ export function CreatePanel() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
+          {formData.reference_params && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-pink-500/30 bg-pink-500/5 p-3 text-sm">
+              <div>
+                <p className="font-medium text-pink-200">Reference style profile applied</p>
+                <p className="mt-1 text-xs text-slate-400">Validated pacing and scene-matching parameters will override only this task's defaults.</p>
+              </div>
+              <button
+                type="button"
+                className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+                onClick={() => setFormData((previous) => ({ ...previous, reference_params: "" }))}
+              >
+                Clear profile
+              </button>
+            </div>
+          )}
           {/* Movie section */}
           <MovieSection data={formData} onChange={handleChange} />
 

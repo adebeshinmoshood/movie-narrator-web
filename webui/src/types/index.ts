@@ -18,6 +18,7 @@ export interface FormSubmitData {
   translate_provider: string;
   translate_retries?: number;
   lang: "zh" | "en";
+  reference_params: string;
 }
 
 export type TaskStatus = "running" | "cancelling" | "paused" | "done" | "failed" | "cancelled";
@@ -38,7 +39,7 @@ export interface TaskStatusResponse {
 }
 
 export interface WsMessage {
-  type: "progress" | "terminal";
+  type: "progress" | "terminal" | "heartbeat";
   step?: string;
   version?: number;
   log?: string;

@@ -183,3 +183,31 @@ class TestFormToContextArgs:
     def test_lang_propagated(self):
         args = form_to_context_args(_base_form(lang="en"))
         assert args["lang"] == "en"
+
+
+
+def test_reference_style_parameters_are_validated_and_forwarded():
+    import json
+
+    form = _base_form(reference_params=json.dumps({
+        "match_topk": 8,
+        "prompt_target_sentences": 14,
+    }))
+    assert validate_form(form) == []
+    args = form_to_context_args(form)
+    assert args["params"]["match_topk"] == 8
+    assert args["params"]["prompt_target_sentences"] == 14
+
+
+def test_reference_style_parameters_reject_unknown_core_fields():
+    import json
+
+    form = _base_form(reference_params=json.dumps({"not_a_real_engine_setting": True}))
+    errors = validate_form(form)
+    assert any("Invalid reference-style parameters" in error for error in errors)
+
+
+def test_reference_style_parameters_must_be_json_object():
+    form = _base_form(reference_params='["not", "an", "object"]')
+    errors = validate_form(form)
+    assert any("must be a JSON object" in error for error in errors)

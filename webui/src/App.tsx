@@ -12,12 +12,13 @@ import { CreatePanel } from "@/components/CreatePanel"
 import { MonitorPanel } from "@/components/MonitorPanel"
 import { StudioPanels } from "@/components/StudioPanels"
 import { SettingsPanel } from "@/components/SettingsPanel"
+import { ReferencePanel } from "@/components/ReferencePanel"
 import { useWebSocket } from "@/hooks/useWebSocket"
 import { createTask, getTask, cancelTask as cancelTaskApi, continueTask as continueTaskApi, retryTask as retryTaskApi } from "@/lib/api"
 import type { FormSubmitData, TaskStatus, TaskStatusResponse, WsMessage } from "@/types"
 
 type AppStatus = "idle" | TaskStatus
-type AppSection = "create" | "monitor" | "library" | "discovery" | "clips" | "thumbnail" | "publishing" | "settings"
+type AppSection = "create" | "monitor" | "library" | "discovery" | "clips" | "thumbnail" | "publishing" | "reference" | "settings"
 
 const TASK_ID_STORAGE_KEY = "movie-narrator:last-task-id"
 
@@ -38,6 +39,7 @@ const DEFAULT_FORM: FormSubmitData = {
   narration_preset: "",
   translate_provider: "",
   lang: "en",
+  reference_params: "",
 }
 
 export interface TaskContextValue {
@@ -100,8 +102,23 @@ export function App() {
         setSection("create")
       }
     }
+    const handleReferencePreset = (event: Event) => {
+      const detail = (event as CustomEvent<{ preset: string; params: Record<string, unknown> }>).detail
+      if (detail && typeof detail.preset === "string" && detail.preset.trim()) {
+        setFormData((previous) => ({
+          ...previous,
+          narration_preset: detail.preset.trim(),
+          reference_params: JSON.stringify(detail.params || {}),
+        }))
+        setSection("create")
+      }
+    }
     window.addEventListener("mn:use-movie", handleMovieSelection)
-    return () => window.removeEventListener("mn:use-movie", handleMovieSelection)
+    window.addEventListener("mn:use-reference-preset", handleReferencePreset)
+    return () => {
+      window.removeEventListener("mn:use-movie", handleMovieSelection)
+      window.removeEventListener("mn:use-reference-preset", handleReferencePreset)
+    }
   }, [])
 
   // Restore the most recent task after a page refresh. The backend manifest is
@@ -243,6 +260,7 @@ export function App() {
             ["clips", "Clip Editor"],
             ["thumbnail", "Thumbnail Studio"],
             ["publishing", "Publishing Studio"],
+            ["reference", "Reference Studio"],
             ["settings", "Settings"],
           ] as const).map(([key, label]) => (
             <button
@@ -264,7 +282,7 @@ export function App() {
                   No saved task yet. Start a task from Create and it will appear here.
                 </div>
               )
-              : section === "settings" ? <SettingsPanel /> : <StudioPanels section={section} />}
+              : section === "settings" ? <SettingsPanel /> : section === "reference" ? <ReferencePanel /> : <StudioPanels section={section as "library" | "discovery" | "clips" | "thumbnail" | "publishing"} />}
         </main>
         <Footer />
       </div>
