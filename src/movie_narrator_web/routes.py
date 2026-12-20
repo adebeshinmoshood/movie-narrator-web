@@ -180,9 +180,10 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             raise HTTPException(status_code=422, detail="Unsupported AI provider.")
         if not model or len(model) > 200 or any(ch in model for ch in "\r\n"):
             raise HTTPException(status_code=422, detail="Enter a valid model ID.")
-        # OpenRouter model IDs are provider-managed; do not reject a model
-        # family here. The selected ID is validated by the provider connection
-        # and actual generation request, not by this UI allowlist.
+        # Movie Narrator uses one approved OpenRouter model to avoid accidental
+        # Qwen/local-model selection and unexpected model-cost behavior.
+        if provider == "openrouter":
+            model = "deepseek/deepseek-v4.1-flash-1017"
 
         user_dir = Path.home() / ".movie-narrator"
         user_dir.mkdir(parents=True, exist_ok=True)
