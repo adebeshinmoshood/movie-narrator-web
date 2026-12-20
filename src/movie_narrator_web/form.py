@@ -12,6 +12,7 @@ form from shadowing ``.env`` / ``MN_*`` configuration.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from typing import Any, Dict, List, Optional
 
 
@@ -43,6 +44,7 @@ class FormData:
     # i18n: UI language for the generated narration (zh | en).
     # Requires contract >= (0, 9, 5); the web app defaults to English.
     lang: str = "en"
+    reference_params: str = ""
 
 
 def _valid_presets() -> set:
@@ -84,6 +86,15 @@ def validate_form(data: FormData) -> List[str]:
         errors.append("Translate retries must be 0-10")
     if data.lang not in ("zh", "en"):
         errors.append("Language must be zh or en")
+    if data.reference_params.strip():
+        try:
+            reference_params = json.loads(data.reference_params)
+            if not isinstance(reference_params, dict):
+                raise ValueError("Reference parameters must be a JSON object")
+            from movie_narrator.workflow.schema import JobParams
+            JobParams.model_validate(reference_params)
+        except Exception as exc:
+            errors.append(f"Invalid reference-style parameters: {exc}")
     return errors
 
 
@@ -109,6 +120,10 @@ def form_to_context_args(data: FormData) -> Dict[str, Any]:
         params["translate_provider"] = data.translate_provider.strip()
     if data.translate_retries is not None:
         params["translate_retries"] = data.translate_retries
+    if data.reference_params.strip():
+        from movie_narrator.workflow.schema import JobParams
+        reference_params = JobParams.model_validate(json.loads(data.reference_params))
+        params.update(reference_params.model_dump(exclude_none=True))
 
     return dict(
         movie=data.movie.strip(),
