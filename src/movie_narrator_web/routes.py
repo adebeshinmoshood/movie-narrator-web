@@ -24,8 +24,6 @@ from fastapi.responses import FileResponse
 from .models import CancelResponse, TaskCreateRequest, TaskCreateResponse, TaskStatusResponse
 from .tasks import TaskManager
 from .path_safety import resolve_managed_file
-_logger = logging.getLogger(__name__)
-
 from .utils import (
     BGM_EXTENSIONS,
     MAX_BGM_SIZE,
@@ -35,6 +33,8 @@ from .utils import (
     save_upload,
     zip_artifacts,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
