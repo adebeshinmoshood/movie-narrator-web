@@ -246,6 +246,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         translate_retries: Optional[int] = Form(None),
         narration_preset: str = Form(""),
         lang: str = Form("en"),
+        reference_params: str = Form(""),
         video: Optional[UploadFile] = File(None),
         bgm: Optional[UploadFile] = File(None),
     ):
@@ -276,7 +277,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             scene_threshold=scene_threshold, match_min_score=match_min_score,
             translate_provider=translate_provider, translate_retries=translate_retries,
             narration_preset=narration_preset,
-            lang=lang,
+            lang=lang, reference_params=reference_params,
         )
 
         try:
