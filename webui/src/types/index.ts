@@ -39,7 +39,7 @@ export interface TaskStatusResponse {
 }
 
 export interface WsMessage {
-  type: "progress" | "terminal";
+  type: "progress" | "terminal" | "heartbeat";
   step?: string;
   version?: number;
   log?: string;
