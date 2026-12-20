@@ -180,8 +180,9 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             raise HTTPException(status_code=422, detail="Unsupported AI provider.")
         if not model or len(model) > 200 or any(ch in model for ch in "\r\n"):
             raise HTTPException(status_code=422, detail="Enter a valid model ID.")
-        if provider == "openrouter" and model.lower().startswith("qwen/"):
-            raise HTTPException(status_code=422, detail="The selected production model is DeepSeek, not Qwen.")
+        # OpenRouter model IDs are provider-managed; do not reject a model
+        # family here. The selected ID is validated by the provider connection
+        # and actual generation request, not by this UI allowlist.
 
         user_dir = Path.home() / ".movie-narrator"
         user_dir.mkdir(parents=True, exist_ok=True)
