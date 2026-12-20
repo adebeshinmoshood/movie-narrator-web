@@ -193,7 +193,7 @@ class TaskManager:
             # Human review checkpoint: never start TTS until the user continues.
             if hasattr(ctx, "metadata"):
                 ctx.metadata["pause_at"] = "export_script_md"
-                        run_pipeline(ctx, controller=info.controller)
+            run_pipeline(ctx, controller=info.controller)
             if info.controller.is_cancelled():
                 raise PipelineCancelled()
             info.artifacts = collect_artifacts(ctx, output_dir)
@@ -298,7 +298,7 @@ class TaskManager:
                 if not start_step:
                     raise RuntimeError("No pipeline step exists after script export.")
 
-                        run_pipeline(ctx, controller=info.controller, start_step=start_step)
+            run_pipeline(ctx, controller=info.controller, start_step=start_step)
             info.artifacts = collect_artifacts(ctx, info.output_dir)
             info.video_path = str(ctx.video_path) if ctx.video_path else None
             info.context = None
