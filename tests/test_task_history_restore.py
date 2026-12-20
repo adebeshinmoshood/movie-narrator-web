@@ -1,6 +1,7 @@
 """Regression tests for restart-safe task history."""
 
 import json
+from unittest.mock import MagicMock
 
 from movie_narrator_web.tasks import TaskManager
 
@@ -68,3 +69,39 @@ def test_task_manager_marks_interrupted_task_failed(tmp_path):
     assert restored is not None
     assert restored.status == "failed"
     assert "interrupted" in restored.error.lower()
+
+
+def test_retry_recovers_missing_failed_step_from_pipeline_checkpoint(tmp_path, monkeypatch):
+    task_id = "123456abcdef"
+    task_dir = tmp_path / "A Movie" / task_id
+    task_dir.mkdir(parents=True)
+    (task_dir / "pipeline_state.json").write_text("checkpoint", encoding="utf-8")
+    (task_dir / "task.json").write_text(json.dumps({
+        "task_id": task_id,
+        "status": "failed",
+        "error": "Script judge returned empty response",
+        "artifacts": [],
+        "video_path": None,
+        "retry_step": None,
+        "current_step": "generate_script",
+        "log": "Script generation failed",
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(
+        "movie_narrator_web.tasks.load_pipeline_state",
+        lambda path: (object(), "detect_scenes"),
+    )
+    monkeypatch.setattr(
+        "movie_narrator_web.tasks.next_step_after",
+        lambda completed: "enrich_research",
+    )
+    manager = TaskManager(base_output_dir=str(tmp_path))
+    manager._executor.submit = MagicMock()
+
+    assert manager.retry_task(task_id) is True
+    restored = manager.get_task(task_id)
+    assert restored is not None
+    assert restored.retry_step == "enrich_research"
+    manager._executor.submit.assert_called_once_with(
+        manager._continue_task, task_id, True
+    )
