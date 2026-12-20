@@ -35,6 +35,7 @@ class TaskCreateRequest(BaseModel):
     translate_retries: Optional[int] = Field(None, ge=0, le=10)
     narration_preset: str = Field("", description="Narration style preset")
     lang: str = Field("en", pattern="^(zh|en)$", description="Narration language (zh|en)")
+    reference_params: str = Field("", description="Validated JSON overrides derived from a reference-video analysis")
 
     def to_form_data(self, video_path: Optional[str] = None, bgm_path: Optional[str] = None):
         """Convert to FormData for validate_form() and form_to_context_args()."""
@@ -62,6 +63,7 @@ class TaskCreateRequest(BaseModel):
             translate_retries=self.translate_retries,
             narration_preset=self.narration_preset,
             lang=self.lang,
+            reference_params=self.reference_params,
         )
 
 
