@@ -332,7 +332,7 @@ class TaskManager:
             if info.context is not None:
                 try:
                     _, _, failed_step = info.console.snapshot()
-                    from movie_narrator.contract import save_pipeline_state, ordered_step_names
+                    from movie_narrator.contract import save_pipeline_state
                     names = ordered_step_names()
                     index = names.index(failed_step) if failed_step in names else 0
                     info.retry_step = failed_step if failed_step in names else names[0]
