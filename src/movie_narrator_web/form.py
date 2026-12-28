@@ -3,7 +3,7 @@
 
 """Form data model, validation, and conversion to build_context kwargs.
 
-The ``empty = no override`` rule (§5.3 of the spec) is critical:
+The ``empty = no override`` rule (Â§5.3 of the spec) is critical:
 advanced params with ``None`` values are NOT injected into the
 ``params`` dict, so Settings defaults take effect. This prevents the
 form from shadowing ``.env`` / ``MN_*`` configuration.
@@ -45,6 +45,7 @@ class FormData:
     # Requires contract >= (0, 9, 5); the web app defaults to English.
     lang: str = "en"
     reference_params: str = ""
+    gemini_model: str = ""
 
 
 def _valid_presets() -> set:
@@ -62,10 +63,14 @@ def validate_form(data: FormData) -> List[str]:
     errors: List[str] = []
     if not data.movie or not data.movie.strip():
         errors.append("Movie name is required")
-    if data.content_mode not in ("recap", "trailer", "full_length"):
-        errors.append("Content mode must be recap, trailer, or full_length")
-    if data.content_mode in ("trailer", "full_length") and not data.video_path:
-        errors.append("An uploaded source video is required for trailer breakdown and full-length narration")
+    if data.content_mode != "full_length":
+        errors.append("Content mode must be full_length; this web application supports full-length narration only.")
+    if not data.video_path:
+        errors.append("Upload the source video for full-length narration.")
+    if data.gemini_model:
+        from movie_narrator.pipeline.gemini_video_understanding import _SUPPORTED_MODELS
+        if data.gemini_model not in _SUPPORTED_MODELS:
+            errors.append("Unsupported Gemini video model selection.")
     if data.duration < 5 or data.duration > 1200:
         errors.append("Duration must be 5-1200 seconds")
     if data.format not in ("16:9", "9:16"):
@@ -102,7 +107,7 @@ def form_to_context_args(data: FormData) -> Dict[str, Any]:
     """Convert :class:`FormData` to ``build_context`` kwargs.
 
     Advanced params with ``None`` values are **not** injected into
-    ``params`` — this lets Settings (``.env`` / ``MN_*``) defaults
+    ``params`` â€” this lets Settings (``.env`` / ``MN_*``) defaults
     take effect. Only non-empty form values override Settings.
 
     The ``params`` keys must be a subset of ``PARAM_WHITELIST`` (imported
@@ -130,8 +135,8 @@ def form_to_context_args(data: FormData) -> Dict[str, Any]:
         style=data.style,
         content_mode=data.content_mode,
         duration=data.duration,
-        voice=data.voice.strip() or None,
-        # Core engine v1.0 renamed the ``build_context`` param ``format`` →
+        voice=(None if data.voice.strip().lower() in {"https", "http"} else data.voice.strip() or None),
+        # Core engine v1.0 renamed the ``build_context`` param ``format`` â†’
         # ``video_format`` (breaking change). The web API keeps ``format`` as
         # its own HTTP field name (frontend compatibility); we map it here.
         video_format=data.format,

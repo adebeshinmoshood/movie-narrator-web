@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { API_BASE } from "@/lib/api"
 
 type AnalysisResult = {
   metrics: {
@@ -47,7 +48,7 @@ export function ReferencePanel() {
     body.append("video", file)
     body.append("scene_threshold", threshold)
     try {
-      const response = await fetch("/api/reference/analyze", { method: "POST", body })
+      const response = await fetch(`${API_BASE}/api/reference/analyze`, { method: "POST", body })
       const payload = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(payload.detail || `HTTP ${response.status}`)
       setResult(payload as AnalysisResult)

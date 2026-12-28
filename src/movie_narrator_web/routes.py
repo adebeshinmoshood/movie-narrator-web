@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import html
 import math
 import os
 import re
@@ -18,8 +19,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from typing import Optional
 
-from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Body, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from .models import CancelResponse, TaskCreateRequest, TaskCreateResponse, TaskStatusResponse
 from .tasks import TaskManager
@@ -40,6 +41,17 @@ _logger = logging.getLogger(__name__)
 def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
     """Create the REST API router with all endpoints."""
     router = APIRouter(prefix="/api")
+
+    def _public_request_is_https() -> bool:
+        return os.getenv("MN_PUBLIC_BASE_URL", "").lower().startswith("https://")
+
+    def _require_publish_action_key(provided: str) -> None:
+        expected = os.getenv("MN_PUBLISH_ACTION_KEY", "")
+        if len(expected) < 32:
+            raise HTTPException(status_code=503, detail="Set a random MN_PUBLISH_ACTION_KEY (32+ characters) on the backend before using publishing actions.")
+        import hmac
+        if not hmac.compare_digest(expected, provided):
+            raise HTTPException(status_code=401, detail="Publishing access key is missing or incorrect.")
 
     @router.get("/tts/voices")
     async def list_edge_tts_voices():
@@ -181,14 +193,13 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
 
         provider = str(payload.get("provider") or "").strip().lower()
         model = str(payload.get("model") or "").strip()
-        if provider not in {"openrouter", "ollama", "openai"}:
-            raise HTTPException(status_code=422, detail="Unsupported AI provider.")
-        if not model or len(model) > 200 or any(ch in model for ch in "\r\n"):
-            raise HTTPException(status_code=422, detail="Enter a valid model ID.")
-        # Movie Narrator uses one approved OpenRouter model to avoid accidental
-        # Qwen/local-model selection and unexpected model-cost behavior.
-        if provider == "openrouter":
-            model = "deepseek/deepseek-v4.1-flash-1017"
+        if provider != "openrouter":
+            raise HTTPException(
+                status_code=422,
+                detail="Movie Narrator is configured to use DeepSeek through OpenRouter only.",
+            )
+        # Pin the approved model; ignore client-supplied model IDs.
+        model = "deepseek/deepseek-v4.1-flash-1017"
 
         user_dir = Path.home() / ".movie-narrator"
         user_dir.mkdir(parents=True, exist_ok=True)
@@ -238,18 +249,23 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         except (URLError, TimeoutError, OSError):
             raise HTTPException(status_code=502, detail="Could not reach the provider endpoint. Check your network and base URL.") from None
 
+    @router.get("/tasks")
+    async def list_tasks(limit: int = 100):
+        """List persisted tasks so unfinished work survives browser/server restarts."""
+        return {"tasks": manager.list_tasks(limit=limit)}
+
     @router.post("/tasks", response_model=TaskCreateResponse)
     async def create_task(
         movie: str = Form(...),
-        style: str = Form("Energetic, engaging, suspenseful movie recap"),
-        content_mode: str = Form("recap"),
+        style: str = Form("Balanced cinematic storyteller narration"),
+        content_mode: str = Form("full_length"),
         duration: int = Form(60),
         voice: str = Form(""),
         format: str = Form("16:9"),
         library_dir: str = Form(""),
-        research: bool = Form(True),
+        research: bool = Form(False),
         no_bgm: bool = Form(False),
-        no_clips: bool = Form(False),
+        no_clips: bool = Form(True),
         strict: bool = Form(False),
         subtitle_lang: str = Form(""),
         subtitle_mode: str = Form("original"),
@@ -260,6 +276,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         narration_preset: str = Form(""),
         lang: str = Form("en"),
         reference_params: str = Form(""),
+        gemini_model: str = Form(""),
         video: Optional[UploadFile] = File(None),
         bgm: Optional[UploadFile] = File(None),
     ):
@@ -290,7 +307,7 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             scene_threshold=scene_threshold, match_min_score=match_min_score,
             translate_provider=translate_provider, translate_retries=translate_retries,
             narration_preset=narration_preset,
-            lang=lang, reference_params=reference_params,
+            lang=lang, reference_params=reference_params, gemini_model=gemini_model,
         )
 
         try:
@@ -471,29 +488,53 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         if not info:
             raise HTTPException(status_code=404, detail="Task not found")
         configured_base = Path(manager._base_output_dir).expanduser()
-        if configured_base.is_symlink():
-            raise HTTPException(status_code=404, detail="Task output directory is unsafe")
-        base = configured_base.resolve()
+        cwd = Path.cwd().resolve()
+        # The core CLI and web app can legitimately create task folders in
+        # sibling output directories. Keep an explicit allow-list; never trust
+        # info.output_dir as its own security root.
+        configured_candidates = [configured_base]
+        if not configured_base.is_absolute():
+            configured_candidates.append(cwd / configured_base)
+        configured_candidates.extend([
+            cwd / "output",
+            cwd.parent / "movie-narrator" / "output",
+            cwd.parent / "movie-narrator-web" / "output",
+        ])
+        roots = []
+        for item in configured_candidates:
+            try:
+                if item.is_symlink():
+                    continue
+                resolved_root = item.resolve(strict=True)
+                if resolved_root.is_dir() and resolved_root not in roots:
+                    roots.append(resolved_root)
+            except (OSError, RuntimeError):
+                continue
         candidate = Path(info.output_dir).expanduser()
         if not candidate.is_absolute():
-            candidate = Path.cwd() / candidate
-        try:
-            relative = candidate.relative_to(base)
-        except ValueError:
-            raise HTTPException(status_code=404, detail="Task output directory is outside the managed output root") from None
-        current = base
-        for part in relative.parts:
-            current = current / part
-            if current.is_symlink():
-                raise HTTPException(status_code=404, detail="Task output directory contains a symbolic link")
-        try:
-            task_root = candidate.resolve(strict=True)
-            task_root.relative_to(base)
-        except (OSError, ValueError, RuntimeError):
-            raise HTTPException(status_code=404, detail="Task output directory is outside the managed output root") from None
-        if not task_root.is_dir():
-            raise HTTPException(status_code=404, detail="Task output directory is unavailable")
-        return task_root
+            candidate = cwd / candidate
+        for base in roots:
+            try:
+                relative = candidate.relative_to(base)
+            except ValueError:
+                continue
+            current = base
+            unsafe = False
+            for part in relative.parts:
+                current = current / part
+                if current.is_symlink():
+                    unsafe = True
+                    break
+            if unsafe:
+                continue
+            try:
+                task_root = candidate.resolve(strict=True)
+                task_root.relative_to(base)
+            except (OSError, ValueError, RuntimeError):
+                continue
+            if task_root.is_dir():
+                return task_root
+        raise HTTPException(status_code=404, detail="Task output directory is outside the approved core/web output roots")
 
     def _task_video(info) -> Path:
         if not info or not info.video_path:
@@ -549,6 +590,13 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         binary = which("ffmpeg")
         if not binary:
             raise HTTPException(status_code=503, detail="FFmpeg is not installed or not on PATH")
+        return binary
+
+    def _ffprobe() -> str:
+        from shutil import which
+        binary = which("ffprobe")
+        if not binary:
+            raise HTTPException(status_code=503, detail="FFprobe is not installed or not on PATH")
         return binary
 
     def _run_media_command(command: list[str]) -> None:
@@ -784,6 +832,19 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
         if (isinstance(timestamp, bool) or not isinstance(timestamp, (int, float))
                 or not math.isfinite(timestamp) or timestamp < 0 or timestamp > 86400):
             raise HTTPException(status_code=422, detail="Thumbnail timestamp must be between 0 and 86400 seconds")
+        # Clamp to the final decodable frame; seeking past EOF otherwise
+        # produces a confusing FFmpeg failure for otherwise valid tasks.
+        probe = subprocess.run([
+            _ffprobe(), "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(source),
+        ], capture_output=True, text=True, timeout=30, check=False)
+        if probe.returncode == 0:
+            try:
+                duration = float(probe.stdout.strip())
+                if math.isfinite(duration) and duration > 0:
+                    timestamp = min(float(timestamp), max(0.0, duration - 0.05))
+            except (TypeError, ValueError):
+                pass
         output = _safe_output_path(info, "thumbnail.jpg")
         temporary = output.parent / f".thumbnail-{uuid.uuid4().hex}.jpg"
         try:
@@ -823,21 +884,17 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
             raise HTTPException(status_code=404, detail="Clip not found") from None
         return FileResponse(target, media_type="video/mp4", filename=f"movie-narrator-clip-{clip_id}.mp4")
 
+    from . import publishing as publishing_service
+
     @router.get("/publishing/package/{task_id}")
     async def publishing_package(task_id: str):
-        info = manager.get_task(task_id)
         info = _require_completed_task(task_id)
         video = _task_video(info)
         metadata = {
             "title": video.stem[:100],
             "description": "Created with Movie Narrator. Review all rights and platform requirements before publishing.",
-            "tags": [],
-            "video": str(video),
-            "platforms": {
-                "youtube": {"configured": bool(os.getenv("MN_YOUTUBE_CLIENT_ID") and os.getenv("MN_YOUTUBE_CLIENT_SECRET")), "upload_enabled": False},
-                "tiktok": {"configured": bool(os.getenv("MN_TIKTOK_CLIENT_KEY") and os.getenv("MN_TIKTOK_CLIENT_SECRET")), "upload_enabled": False},
-            },
-            "note": "Direct publishing is disabled until OAuth state validation, secure token storage, and resumable upload confirmation are configured.",
+            "tags": [], "video": str(video),
+            "platforms": publishing_service.platform_status(),
         }
         package_path = _safe_output_path(info, "publishing_package.json")
         _atomic_write_json(package_path, metadata)
@@ -845,9 +902,88 @@ def create_router(manager: TaskManager, upload_dir: Path) -> APIRouter:
 
     @router.get("/publishing/platforms")
     async def publishing_platform_status():
-        return {
-            "youtube": {"configured": bool(os.getenv("MN_YOUTUBE_CLIENT_ID") and os.getenv("MN_YOUTUBE_CLIENT_SECRET")), "connected": False, "upload_enabled": False},
-            "tiktok": {"configured": bool(os.getenv("MN_TIKTOK_CLIENT_KEY") and os.getenv("MN_TIKTOK_CLIENT_SECRET")), "connected": False, "upload_enabled": False},
-        }
+        try:
+            return publishing_service.platform_status()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @router.get("/publishing/oauth/{platform}/start")
+    async def publishing_oauth_start(platform: str):
+        if platform not in {"youtube", "tiktok"}:
+            raise HTTPException(status_code=404, detail="Unknown publishing platform")
+        if not publishing_service.credentials_configured(platform):
+            raise HTTPException(status_code=503, detail=f"Configure {platform.upper()} OAuth credentials, MN_PUBLISH_TOKEN_KEY, and MN_PUBLISH_STATE_SECRET in the backend environment first.")
+        try:
+            target = RedirectResponse(publishing_service.authorization_url(platform), status_code=302)
+            state = target.headers.get("location", "")
+            from urllib.parse import parse_qs, urlparse
+            state_value = parse_qs(urlparse(state).query).get("state", [""])[0]
+            target.set_cookie(f"mn_oauth_state_{platform}", state_value.rsplit(".", 1)[-1],
+                              httponly=True, secure=_public_request_is_https(), samesite="lax", max_age=600)
+            return target
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @router.get("/publishing/oauth/{platform}/callback", response_class=HTMLResponse)
+    async def publishing_oauth_callback(platform: str, request: Request, code: str = "", state: str = "", error: str = ""):
+        if platform not in {"youtube", "tiktok"}:
+            raise HTTPException(status_code=404, detail="Unknown publishing platform")
+        if error:
+            return HTMLResponse(f"<h2>Account authorization was not completed</h2><p>{html.escape(error[:300])}</p>", status_code=400)
+        try:
+            browser_cookie = request.cookies.get(f"mn_oauth_state_{platform}", "")
+            publishing_service.verify_state(state, platform, browser_cookie)
+            if not code:
+                raise RuntimeError("The provider did not return an authorization code.")
+            publishing_service.exchange_code(platform, code)
+            response = HTMLResponse("<h2>Movie Narrator account connected</h2><p>You can close this window and return to Direct Publish.</p>")
+            response.delete_cookie(f"mn_oauth_state_{platform}")
+            return response
+        except Exception as exc:
+            _logger.exception("Publishing OAuth callback failed for %s", platform)
+            return HTMLResponse(f"<h2>Account connection failed</h2><p>{html.escape(str(exc)[:500])}</p>", status_code=400)
+
+    @router.get("/publishing/tiktok/creator")
+    async def publishing_tiktok_creator(publish_key: str = Header("", alias="X-MN-Publish-Key")):
+        _require_publish_action_key(publish_key)
+        try:
+            return await asyncio.to_thread(publishing_service.tiktok_creator_info)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/publishing/tiktok/status/{publish_id}")
+    async def publishing_tiktok_status(publish_id: str, publish_key: str = Header("", alias="X-MN-Publish-Key")):
+        _require_publish_action_key(publish_key)
+        try:
+            return await asyncio.to_thread(publishing_service.tiktok_publish_status, publish_id)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @router.post("/publishing/upload/{platform}/{task_id}")
+    async def publishing_upload(platform: str, task_id: str, payload: dict = Body(...), publish_key: str = Header("", alias="X-MN-Publish-Key")):
+        _require_publish_action_key(publish_key)
+        if platform not in {"youtube", "tiktok"}:
+            raise HTTPException(status_code=404, detail="Unknown publishing platform")
+        info = _require_completed_task(task_id)
+        video = _task_video(info)
+        title = str(payload.get("title") or video.stem)[:100]
+        description = str(payload.get("description") or "")
+        tags = payload.get("tags") if isinstance(payload.get("tags"), list) else []
+        try:
+            if platform == "youtube":
+                privacy = str(payload.get("privacy") or "private")
+                if privacy not in {"private", "unlisted", "public"}:
+                    raise HTTPException(status_code=422, detail="Invalid YouTube privacy setting")
+                result = await asyncio.to_thread(publishing_service.youtube_upload, video, title, description, [str(x) for x in tags], privacy)
+                return {"platform": platform, "status": "published", "video_id": result.get("id"),
+                        "url": f"https://youtu.be/{result.get('id')}" if result.get("id") else None}
+            privacy = str(payload.get("privacy") or "")
+            result = await asyncio.to_thread(publishing_service.tiktok_upload, video, description or title, privacy)
+            return {"platform": platform, **result}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            _logger.exception("Direct publishing failed for %s task %s", platform, task_id)
+            raise HTTPException(status_code=502, detail=f"{platform.title()} publishing failed: {exc}") from exc
 
     return router

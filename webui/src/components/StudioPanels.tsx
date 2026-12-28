@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { useTask } from "@/hooks/useTask"
+import { API_BASE } from "@/lib/api"
 
 type Section = "library" | "discovery" | "clips" | "thumbnail" | "publishing"
 
@@ -8,7 +9,7 @@ type MovieItem = { id: number; title: string; overview: string; release_date: st
 type ClipItem = { id: string; name: string; start: number; end: number; aspect: string; path: string }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   })
@@ -132,7 +133,7 @@ export function StudioPanels({ section }: { section: Section }) {
 
       {section === "publishing" && <div className="space-y-3 rounded-xl border border-slate-800 p-4">
         <p className="text-sm text-slate-300">Prepare a publishing metadata package for a completed video.</p>
-        <p className="text-xs text-amber-300">Direct YouTube/TikTok upload remains disabled until OAuth state checks, secure token storage, and confirmed resumable uploads are implemented.</p>
+        <p className="text-xs text-amber-300">Direct publishing requires your own approved YouTube/TikTok developer app credentials and account authorization. This patch does not bypass platform approval or create credentials.</p>
         <button disabled={busy || !taskId} className="rounded-lg bg-pink-600 px-4 py-2 text-sm disabled:opacity-50" onClick={() => run(async () => {const id=requireTask(); setPackageData(await api<Record<string,unknown>>('/api/publishing/package/'+id)); setMessage("Publishing package generated.")})}>Generate publishing package</button>
         {packageData && <div className="space-y-2"><label className="block text-sm text-slate-300">Title<input className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2" value={String(packageData.title || "")} maxLength={100} onChange={e=>setPackageData(previous=>previous?{...previous,title:e.target.value}:previous)} /></label><label className="block text-sm text-slate-300">Description<textarea className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2" rows={5} value={String(packageData.description || "")} onChange={e=>setPackageData(previous=>previous?{...previous,description:e.target.value}:previous)} /></label><label className="block text-sm text-slate-300">Tags (comma-separated)<input className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2" value={Array.isArray(packageData.tags)?packageData.tags.join(", "):""} onChange={e=>setPackageData(previous=>previous?{...previous,tags:e.target.value.split(",").map(tag=>tag.trim()).filter(Boolean)}:previous)} /></label><button className="rounded-lg border border-slate-700 px-3 py-2 text-sm" onClick={() => {const blob=new Blob([JSON.stringify(packageData,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="movie-narrator-publishing-package.json";link.click();URL.revokeObjectURL(url)}}>Download metadata package</button><pre className="overflow-auto rounded bg-slate-950 p-3 text-xs text-slate-300">{JSON.stringify(packageData,null,2)}</pre></div>}
       </div>}

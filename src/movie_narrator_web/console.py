@@ -25,6 +25,9 @@ class WebSocketConsole(BaseConsole):
         self._current_step: str = ""
         self._lock = threading.Lock()
 
+    def info(self, msg: str) -> None:
+        """Append an informational message to the WebSocket console."""
+        self._append(f"  {msg}")
     def _append(self, msg: str) -> None:
         with self._lock:
             self._lines.append(msg)

@@ -1,6 +1,6 @@
-import type { FormSubmitData, TaskCreateResponse, TaskStatusResponse } from "@/types"
+import type { FormSubmitData, TaskCreateResponse, TaskStatusResponse, TaskSummary } from "@/types"
 
-const API_BASE = ""
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "")
 
 export async function createTask(
   data: FormSubmitData,
@@ -31,6 +31,16 @@ export async function createTask(
     throw new Error(err.detail || `HTTP ${res.status}`)
   }
   return res.json()
+}
+
+export async function getTasks(): Promise<TaskSummary[]> {
+  const res = await fetch(`${API_BASE}/api/tasks`, { cache: "no-store" })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new Error(err.detail || `HTTP ${res.status}`)
+  }
+  const payload = await res.json()
+  return Array.isArray(payload.tasks) ? payload.tasks : []
 }
 
 export async function getTask(taskId: string): Promise<TaskStatusResponse> {
@@ -71,6 +81,8 @@ export function getVideoUrl(taskId: string): string {
 }
 
 export function getWsUrl(taskId: string): string {
+  const configured = (import.meta.env.VITE_WS_BASE_URL || "").replace(/\/$/, "")
+  if (configured) return `${configured}/ws/task/${taskId}`
   const proto = location.protocol === "https:" ? "wss:" : "ws:"
   return `${proto}//${location.host}/ws/task/${taskId}`
 }

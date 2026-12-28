@@ -189,6 +189,10 @@ class TaskManager:
             kwargs["services"] = None
             ctx = build_context(**kwargs)
             info.context = ctx
+            selected_gemini_model = str(getattr(form_data, "gemini_model", "") or "").strip()
+            if selected_gemini_model:
+                ctx.metadata["gemini_model"] = selected_gemini_model
+                info.console.info(f"Gemini video model selected: {selected_gemini_model}")
             ctx.services.console = info.console
             # Human review checkpoint: never start TTS until the user continues.
             if hasattr(ctx, "metadata"):
@@ -306,10 +310,21 @@ class TaskManager:
                 if not failed_step:
                     raise RuntimeError("No failed stage is available to retry.")
                 names = ordered_step_names()
-                index = names.index(failed_step)
+                # A validation failure after rendering must rerun the render
+                # so changed encoding settings (such as 720p upscaling) apply.
+                retry_from_step = (
+                    "render_video"
+                    if failed_step == "validate_deliverable"
+                    else failed_step
+                )
+                index = names.index(retry_from_step)
                 previous = names[max(0, index - 1)]
-                prepare_pipeline_rerun(ctx, previous, failed_step)
-                start_step = failed_step
+                prepare_pipeline_rerun(ctx, previous, retry_from_step)
+                if retry_from_step == "generate_voice":
+                    # A partial TTS batch may contain a mix of old and new voice takes.
+                    # Force the retry to synthesize every segment again, in order.
+                    ctx.metadata["tts_force_regenerate_all_segments"] = True
+                start_step = retry_from_step
             else:
                 ctx.metadata.pop("pause_at", None)
                 start_step = next_step_after("export_script_md")
@@ -347,6 +362,61 @@ class TaskManager:
         with self._lock:
             known = self._tasks.get(task_id)
         return known if known is not None else self.load_task(task_id)
+
+    def list_tasks(self, limit: int = 100) -> list[dict]:
+        """Return persisted tasks, including unfinished tasks from prior sessions."""
+        base = self._base_output_dir
+        if not base.is_dir() or base.is_symlink():
+            return []
+        discovered: list[tuple[float, str]] = []
+        try:
+            movie_dirs = list(base.iterdir())[:500]
+        except OSError:
+            return []
+        for movie_dir in movie_dirs:
+            if movie_dir.is_symlink() or not movie_dir.is_dir():
+                continue
+            try:
+                task_dirs = list(movie_dir.iterdir())[:1000]
+            except OSError:
+                continue
+            for task_dir in task_dirs:
+                if task_dir.is_symlink() or not task_dir.is_dir():
+                    continue
+                task_id = task_dir.name
+                if not re.fullmatch(r"[a-f0-9]{12}", task_id):
+                    continue
+                manifest = task_dir / "task.json"
+                if manifest.is_symlink() or not manifest.is_file():
+                    continue
+                try:
+                    modified = manifest.stat().st_mtime
+                except OSError:
+                    continue
+                discovered.append((modified, task_id))
+
+        results: list[dict] = []
+        seen: set[str] = set()
+        for _, task_id in sorted(discovered, reverse=True):
+            if task_id in seen:
+                continue
+            seen.add(task_id)
+            info = self.get_task(task_id)
+            if info is None:
+                continue
+            snapshot = info.to_status_dict()
+            # Keep the list response lightweight; fetch full logs only when selected.
+            results.append({
+                "task_id": snapshot["task_id"],
+                "status": snapshot["status"],
+                "current_step": snapshot["current_step"],
+                "error": snapshot["error"],
+                "artifacts": snapshot["artifacts"],
+                "video_path": snapshot["video_path"],
+            })
+            if len(results) >= max(1, min(int(limit), 500)):
+                break
+        return results
 
     def load_task(self, task_id: str) -> Optional[TaskInfo]:
         """Restore a saved task while restricting all paths to its task directory."""
@@ -440,7 +510,14 @@ class TaskManager:
                 return False
             if info.status == "cancelling":
                 return True
-            info.status = "cancelling"
+            was_paused = info.status == "paused"
+            if not was_paused:
+                info.status = "cancelling"
             info.controller.cancel()
-        info.persist_state()
+        if was_paused:
+            # No worker is waiting to observe cancellation while paused.
+            # Complete the cancellation here so it cannot remain stuck.
+            info.set_terminal("cancelled")
+        else:
+            info.persist_state()
         return True

@@ -1,137 +1,90 @@
-import { useState } from "react"
-import { Sparkles, Loader2 } from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Separator } from "@/components/ui/separator"
-import { MovieSection } from "@/components/MovieSection"
-import { VoiceSection } from "@/components/VoiceSection"
-import { PresetSection } from "@/components/PresetSection"
-import { AssetsSection } from "@/components/AssetsSection"
-import { SubtitlesSection } from "@/components/SubtitlesSection"
-import { AdvancedSection } from "@/components/AdvancedSection"
+import { useRef, useState } from "react"
+import { Film, FileVideo, Loader2, Sparkles, Upload, X } from "lucide-react"
 import { useTask } from "@/hooks/useTask"
-import { useI18n } from "@/i18n"
 import type { FormSubmitData } from "@/types"
 
+const GEMINI_MODELS = [
+  { value: "gemini-3.8-flash", label: "Gemini 3.8 Flash · Recommended" },
+  { value: "gemini-3.7-flash", label: "Gemini 3.7 Flash" },
+  { value: "gemini-3.6-flash", label: "Gemini 3.6 Flash" },
+  { value: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite · Lightweight" },
+]
+const STYLES = [
+  { value: "Balanced cinematic storyteller narration", label: "Balanced storyteller", hint: "Natural, engaging storytelling for any genre" },
+  { value: "Action narration: energetic, vivid, precise and fast-paced", label: "Action", hint: "Dynamic movement, fights and high-energy moments" },
+  { value: "Comedy narration: witty, playful and well-timed, strictly grounded in visible events", label: "Comedy", hint: "Playful delivery without inventing jokes or dialogue" },
+  { value: "Cinematic narration: immersive, polished and dramatic", label: "Cinematic", hint: "Atmosphere, momentum and dramatic flow" },
+  { value: "Emotional narration: warm, empathetic and expressive", label: "Emotional", hint: "Character moments and emotional beats" },
+  { value: "Suspense narration: tense, gripping and carefully paced", label: "Suspense", hint: "Build tension without revealing later events early" },
+  { value: "Documentary narration: clear, factual and measured", label: "Documentary", hint: "Grounded, informative and precise" },
+  { value: "Anime-style narration: expressive, energetic and vivid, without inventing lore", label: "Anime-style", hint: "Expressive delivery while respecting what the video shows" },
+]
+
 export function CreatePanel() {
-  const { t } = useI18n()
   const { startTask, formData, setFormData } = useTask()
+  const inputRef = useRef<HTMLInputElement>(null)
   const [videoFile, setVideoFile] = useState<File | null>(null)
-  const [bgmFile, setBgmFile] = useState<File | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [error, setError] = useState("")
 
-  const handleChange = (field: keyof FormSubmitData, value: string | number | boolean | undefined) => {
-    setFormData((prev) => ({ ...prev, [field]: value }))
-  }
-
-  const handleSubmit = async () => {
-    if (!formData.movie.trim()) return
-    if (formData.content_mode !== "recap" && !videoFile) {
-      setSubmitError(t("create.videoRequired"))
-      return
+  const update = (patch: Partial<FormSubmitData>) => setFormData(previous => ({ ...previous, ...patch, content_mode: "full_length", research: false, no_clips: true, lang: "en" }))
+  const chooseVideo = (file: File | null) => {
+    setVideoFile(file)
+    if (file && !formData.movie.trim()) {
+      const title = file.name.replace(/\.[^.]+$/, "").replace(/[._-]+/g, " ").trim()
+      update({ movie: title || "My Video" })
     }
-    setSubmitting(true)
-    setSubmitError(null)
+  }
+  const submit = async () => {
+    if (!videoFile) { setError("Choose a source video first."); return }
+    const movie = formData.movie.trim() || videoFile.name.replace(/\.[^.]+$/, "")
+    setSubmitting(true); setError("")
     try {
-      await startTask(formData, videoFile ?? undefined, bgmFile ?? undefined)
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : t("create.submitError"))
-    } finally {
-      setSubmitting(false)
-    }
+      await startTask({ ...formData, movie, content_mode: "full_length", research: false, no_clips: true, lang: "en" }, videoFile)
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not start narration.") }
+    finally { setSubmitting(false) }
   }
 
-  const canSubmit = formData.movie.trim().length > 0 && !submitting
-
-  return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("create.title")}</CardTitle>
-          <CardDescription>
-            {t("create.description")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          {formData.reference_params && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-pink-500/30 bg-pink-500/5 p-3 text-sm">
-              <div>
-                <p className="font-medium text-pink-200">Reference style profile applied</p>
-                <p className="mt-1 text-xs text-slate-400">Validated pacing and scene-matching parameters will override only this task's defaults.</p>
-              </div>
-              <button
-                type="button"
-                className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
-                onClick={() => setFormData((previous) => ({ ...previous, reference_params: "" }))}
-              >
-                Clear profile
-              </button>
-            </div>
-          )}
-          {/* Movie section */}
-          <MovieSection data={formData} onChange={handleChange} />
-
-          <Separator />
-
-          {/* Voice section */}
-          <VoiceSection data={formData} onChange={handleChange} />
-
-          <Separator />
-
-          {/* Preset section */}
-          <PresetSection data={formData} onChange={handleChange} />
-
-          <Separator />
-
-          {/* Assets section (accordion) */}
-          <AssetsSection
-            data={formData}
-            videoFile={videoFile}
-            bgmFile={bgmFile}
-            onChange={handleChange}
-            onVideoChange={setVideoFile}
-            onBgmChange={setBgmFile}
-          />
-
-          <Separator />
-
-          {/* Subtitles section (accordion) */}
-          <SubtitlesSection data={formData} onChange={handleChange} />
-
-          <Separator />
-
-          {/* Advanced section (accordion) */}
-          <AdvancedSection data={formData} onChange={handleChange} />
-
-          {/* Error message */}
-          {submitError && (
-            <div className="rounded-input border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-              {submitError}
-            </div>
-          )}
-
-          {/* Submit button */}
-          <Button
-            size="lg"
-            className="w-full text-base"
-            disabled={!canSubmit}
-            onClick={handleSubmit}
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" strokeWidth={1.5} />
-                {t("create.submitting")}
-              </>
-            ) : (
-              <>
-                <Sparkles className="mr-2 h-4 w-4" strokeWidth={1.5} />
-                {t("create.submit")}
-              </>
-            )}
-          </Button>
-        </CardContent>
-      </Card>
+  return <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+    <div className="space-y-2">
+      <div className="flex items-center gap-2 text-pink-300"><Film className="h-5 w-5"/><span className="text-xs font-semibold uppercase tracking-[.2em]">Movie Narrator</span></div>
+      <h2 className="text-3xl font-bold tracking-tight text-slate-50">Turn the entire video into a story.</h2>
+      <p className="max-w-2xl text-sm leading-6 text-slate-400">Upload a video. Gemini watches the complete footage and writes the timestamped narration. The configured speech provider (including Xiaomi MiMo when enabled) handles voice generation; the existing render pipeline produces the finished video.</p>
     </div>
-  )
+
+    <section className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 sm:p-6">
+      <div>
+        <h3 className="font-semibold text-slate-100">1. Source video</h3>
+        <p className="mt-1 text-xs text-slate-400">Full-length narration is automatic. No movie breakdown or trailer mode.</p>
+      </div>
+      <input ref={inputRef} type="file" accept="video/*,.mp4,.mkv,.mov,.webm,.avi" className="hidden" onChange={e => chooseVideo(e.target.files?.[0] || null)} />
+      <button type="button" onClick={() => inputRef.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); chooseVideo(e.dataTransfer.files?.[0] || null) }} className="flex min-h-36 w-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-slate-600 bg-slate-950/60 px-4 py-6 text-center transition hover:border-pink-500 hover:bg-pink-500/5">
+        {videoFile ? <><FileVideo className="h-8 w-8 text-pink-400"/><span className="max-w-full truncate text-sm font-medium text-slate-100">{videoFile.name}</span><span className="text-xs text-slate-400">{(videoFile.size / 1024 / 1024).toFixed(1)} MB · Click to replace</span></> : <><Upload className="h-8 w-8 text-slate-400"/><span className="text-sm font-medium text-slate-200">Choose or drop your video here</span><span className="text-xs text-slate-500">MP4, MKV, MOV, WEBM, AVI</span></>}
+      </button>
+      {videoFile && <button type="button" onClick={() => { setVideoFile(null); if (inputRef.current) inputRef.current.value = "" }} className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-red-300"><X className="h-3 w-3"/>Remove video</button>}
+      <label className="block space-y-1.5 text-sm text-slate-300">Video title<input value={formData.movie} onChange={e => update({ movie: e.target.value })} placeholder="Automatically taken from the filename" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100 outline-none focus:border-pink-500"/></label>
+    </section>
+
+    <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 sm:p-6">
+      <div><h3 className="font-semibold text-slate-100">2. Narration style</h3><p className="mt-1 text-xs text-slate-400">Choose how the story should be told. Visual facts and event order remain grounded in the source.</p></div>
+      <div className="grid gap-2 sm:grid-cols-2">{STYLES.map(style => <button key={style.label} type="button" onClick={() => update({ style: style.value })} className={`rounded-xl border p-3 text-left transition ${formData.style === style.value ? "border-pink-500 bg-pink-500/10" : "border-slate-700 bg-slate-950/40 hover:border-slate-500"}`}><span className="block text-sm font-medium text-slate-100">{style.label}</span><span className="mt-1 block text-xs leading-5 text-slate-400">{style.hint}</span></button>)}</div>
+    </section>
+
+    <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 sm:p-6">
+      <div><h3 className="font-semibold text-slate-100">3. Voice and video</h3><p className="mt-1 text-xs text-slate-400">Use the configured speech provider and preserve the existing audio and rendering pipeline.</p></div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="space-y-1.5 text-sm text-slate-300">Voice<input value={formData.voice} onChange={e => update({ voice: e.target.value })} placeholder="Use configured default" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100"/></label>
+        <label className="space-y-1.5 text-sm text-slate-300">Video format<select value={formData.format} onChange={e => update({ format: e.target.value as "16:9" | "9:16" })} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100"><option value="16:9">Landscape · 16:9</option><option value="9:16">Vertical · 9:16</option></select></label>
+      </div>
+    </section>
+
+    <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 sm:p-6">
+      <div><h3 className="font-semibold text-slate-100">4. Gemini video model</h3><p className="mt-1 text-xs text-slate-400">Choose the exact Gemini model for this generation. The selected model is locked for the entire analysis.</p></div>
+      <select value={formData.gemini_model} onChange={e => update({ gemini_model: e.target.value })} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100">{GEMINI_MODELS.map(model => <option key={model.value} value={model.value}>{model.label}</option>)}</select>
+      <p className="text-xs leading-5 text-slate-500">Temporary 503 / high-demand errors are retried on the selected model. Movie Narrator never silently switches to another model.</p>
+    </section>
+
+    {error && <p role="alert" className="rounded-lg border border-red-900 bg-red-950/40 p-3 text-sm text-red-300">{error}</p>}
+    <button type="button" onClick={submit} disabled={submitting || !videoFile} className="flex w-full items-center justify-center rounded-xl bg-pink-600 px-5 py-4 text-base font-semibold text-white transition hover:bg-pink-500 disabled:cursor-not-allowed disabled:opacity-50">{submitting ? <><Loader2 className="mr-2 h-5 w-5 animate-spin"/>Starting full-length narration…</> : <><Sparkles className="mr-2 h-5 w-5"/>Generate full-length narration</>}</button>
+  </div>
 }

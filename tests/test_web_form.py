@@ -11,17 +11,17 @@ def _base_form(**overrides) -> FormData:
     """Return a valid FormData with optional overrides."""
     defaults = dict(
         movie="Test Movie",
-        style="Energetic, engaging, suspenseful movie recap",
-        content_mode="recap",
+        style="Balanced cinematic storyteller narration",
+        content_mode="full_length",
         duration=60,
         voice="",
         format="16:9",
-        video_path=None,
+        video_path="/tmp/source.mp4",
         library_dir="",
-        research=True,
+        research=False,
         bgm_path=None,
         no_bgm=False,
-        no_clips=False,
+        no_clips=True,
         strict=False,
         subtitle_lang="",
         subtitle_mode="original",
@@ -40,12 +40,12 @@ class TestValidateForm:
         assert validate_form(_base_form()) == []
 
     def test_full_length_requires_uploaded_source_video(self):
-        errors = validate_form(_base_form(content_mode="full_length"))
-        assert any("uploaded source video is required" in e for e in errors)
+        errors = validate_form(_base_form(content_mode="full_length", video_path=None))
+        assert any("upload the source video" in e.lower() for e in errors)
 
-    def test_trailer_requires_uploaded_source_video(self):
+    def test_trailer_mode_is_not_supported_by_the_narration_web_app(self):
         errors = validate_form(_base_form(content_mode="trailer"))
-        assert any("uploaded source video is required" in e for e in errors)
+        assert any("full-length narration only" in e.lower() for e in errors)
 
     def test_full_length_with_uploaded_video_is_valid(self):
         assert validate_form(_base_form(content_mode="full_length", video_path="/tmp/source.mp4")) == []
@@ -112,9 +112,9 @@ class TestValidateForm:
 
 
 class TestFormToContextArgs:
-    def test_research_enabled_by_default(self):
+    def test_external_research_is_disabled_by_default(self):
         args = form_to_context_args(_base_form())
-        assert args["research"] is True
+        assert args["research"] is False
 
     def test_content_mode_propagated(self):
         args = form_to_context_args(_base_form(content_mode="full_length", video_path="/tmp/source.mp4"))

@@ -17,15 +17,15 @@ class TaskCreateRequest(BaseModel):
     this JSON in the same request.
     """
     movie: str = Field(..., description="Movie name")
-    style: str = Field("Energetic, engaging, suspenseful movie recap", description="Narration style")
-    content_mode: str = Field("recap", pattern="^(recap|trailer|full_length)$", description="Narration mode")
+    style: str = Field("Balanced cinematic storyteller narration", description="Narration style")
+    content_mode: str = Field("full_length", pattern="^full_length$", description="Full-length narration is the only supported web workflow")
     duration: int = Field(60, ge=5, le=1200, description="Target duration in seconds")
     voice: str = Field("", description="TTS voice name (empty = Settings default)")
     format: str = Field("16:9", pattern="^(16:9|9:16)$")
     library_dir: str = Field("", description="Library directory for fuzzy video match")
-    research: bool = Field(True, description="Enable research step by default")
+    research: bool = Field(False, description="External plot research is disabled for video-only narration")
     no_bgm: bool = Field(False, description="Disable BGM")
-    no_clips: bool = Field(False, description="Skip video clip matching")
+    no_clips: bool = Field(True, description="Clip generation is disabled for full-length narration")
     strict: bool = Field(False, description="Strict mode — soft step failures abort")
     subtitle_lang: str = Field("", description="Subtitle language code")
     subtitle_mode: str = Field("original", pattern="^(original|translated|bilingual)$")
@@ -36,6 +36,7 @@ class TaskCreateRequest(BaseModel):
     narration_preset: str = Field("", description="Narration style preset")
     lang: str = Field("en", pattern="^(zh|en)$", description="Narration language (zh|en)")
     reference_params: str = Field("", max_length=20000, description="Validated JSON overrides derived from a reference-video analysis")
+    gemini_model: str = Field("", max_length=100, description="Optional per-task Gemini video model override")
 
     def to_form_data(self, video_path: Optional[str] = None, bgm_path: Optional[str] = None):
         """Convert to FormData for validate_form() and form_to_context_args()."""
@@ -64,6 +65,7 @@ class TaskCreateRequest(BaseModel):
             narration_preset=self.narration_preset,
             lang=self.lang,
             reference_params=self.reference_params,
+            gemini_model=self.gemini_model,
         )
 
 

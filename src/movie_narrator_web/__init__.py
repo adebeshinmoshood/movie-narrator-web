@@ -1,24 +1,31 @@
 # SPDX-FileCopyrightText: 2026 zcbacxc
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Web API — FastAPI + WebSocket backend for the React WebUI."""
+"""Web API â€” FastAPI + WebSocket backend for the React WebUI."""
 
 from __future__ import annotations
 
 __version__ = "1.1.0"
 
-# ── Contract version check ─────────────────────────────────
+# â”€â”€ Contract version check â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # Fail fast if the installed core engine doesn't meet the
 # minimum contract version required by this web package.
 #
 # NOTE: This checks the *contract* version (API compatibility),
 # not the package version. movie-narrator-web uses an independent
-# version line from the core engine — see README for details.
+# version line from the core engine â€” see README for details.
 #
 # Aligned to core engine v1.0: we rely on the ``build_context``
 # ``video_format`` parameter (renamed from ``format`` in v1.0) and the
 # i18n/preset/subtitle surface that stabilized in 1.x. Requiring
 # contract >= 1.0.0 guarantees the web package runs against a 1.x engine.
+# MOVIE_NARRATOR_PROJECT_ENV_LOADED
+# Load the core project's settings before importing the engine or creating workers.
+from pathlib import Path as _EnvPath
+from dotenv import load_dotenv as _load_project_dotenv
+_CORE_ENV_FILE = _EnvPath(r"C:\Users\de\Desktop\ai narator\movie-narrator\.env")
+if _CORE_ENV_FILE.is_file():
+    _load_project_dotenv(_CORE_ENV_FILE, override=False)
 from movie_narrator.contract import check_version
 
 _MIN_CONTRACT = (1, 0, 0)

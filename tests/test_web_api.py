@@ -1,4 +1,4 @@
-﻿"""Tests for packages/web/src/movie_narrator_web/ — core modules.
+"""Tests for packages/web/src/movie_narrator_web/ — core modules.
 
 Covers WebSocketConsole, TaskController, TaskManager, pydantic models,
 form validation, and utility functions.  These modules do not depend
@@ -31,17 +31,17 @@ def _base_form(**overrides) -> FormData:
     """Return a valid FormData with optional overrides."""
     defaults = dict(
         movie="Test Movie",
-        style="Energetic, engaging, suspenseful movie recap",
-        content_mode="recap",
+        style="Balanced cinematic storyteller narration",
+        content_mode="full_length",
         duration=60,
         voice="",
         format="16:9",
-        video_path=None,
+        video_path="/tmp/source.mp4",
         library_dir="",
-        research=True,
+        research=False,
         bgm_path=None,
         no_bgm=False,
-        no_clips=False,
+        no_clips=True,
         strict=False,
         subtitle_lang="",
         subtitle_mode="original",
@@ -51,6 +51,7 @@ def _base_form(**overrides) -> FormData:
         translate_retries=None,
         lang="en",
         reference_params="",
+        gemini_model="",
     )
     defaults.update(overrides)
     return FormData(**defaults)
@@ -201,8 +202,10 @@ def test_task_controller_reset():
 def test_task_manager_create_task(mock_pipeline, tmp_path):
     """create_task returns a task_id; get_task returns the TaskInfo."""
     mgr = TaskManager(base_output_dir=str(tmp_path))
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"test-video")
     request = TaskCreateRequest(movie="Test Movie")
-    task_id = mgr.create_task(request)
+    task_id = mgr.create_task(request, video_path=str(video))
     assert isinstance(task_id, str)
     assert len(task_id) > 0
 
@@ -227,8 +230,10 @@ def test_task_manager_cancel_nonexistent():
 def test_task_manager_cancel_running(mock_pipeline, tmp_path):
     """cancel_task on a running task returns True (or False if already done)."""
     mgr = TaskManager(base_output_dir=str(tmp_path))
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"test-video")
     request = TaskCreateRequest(movie="Test Movie")
-    task_id = mgr.create_task(request)
+    task_id = mgr.create_task(request, video_path=str(video))
     # Give the background thread a moment to enter run_pipeline.
     time.sleep(0.05)
     result = mgr.cancel_task(task_id)
@@ -250,15 +255,15 @@ def test_task_create_request_defaults():
     """Default field values are correct."""
     req = TaskCreateRequest(movie="Inception")
     assert req.movie == "Inception"
-    assert req.style == "Energetic, engaging, suspenseful movie recap"
-    assert req.content_mode == "recap"
+    assert req.style == "Balanced cinematic storyteller narration"
+    assert req.content_mode == "full_length"
     assert req.duration == 60
     assert req.voice == ""
     assert req.format == "16:9"
     assert req.library_dir == ""
-    assert req.research is True
+    assert req.research is False
     assert req.no_bgm is False
-    assert req.no_clips is False
+    assert req.no_clips is True
     assert req.strict is False
     assert req.subtitle_lang == ""
     assert req.subtitle_mode == "original"
@@ -279,7 +284,7 @@ def test_task_create_request_to_form_data():
         voice="zh-CN-XiaoxiaoNeural",
         format="9:16",
         library_dir="/lib",
-        research=True,
+        research=False,
         no_bgm=True,
         no_clips=True,
         strict=True,
@@ -353,7 +358,7 @@ def test_validate_form_bilingual_no_lang():
 
 def test_collect_artifacts_empty(tmp_path):
     """A ctx with no outputs yields an empty artifact list."""
-    ctx = SimpleNamespace(video_path=None, audio_path=None, subtitle_paths=None, clips_dir=None)
+    ctx = SimpleNamespace(video_path="/tmp/source.mp4", audio_path=None, subtitle_paths=None, clips_dir=None)
     artifacts = collect_artifacts(ctx, tmp_path)
     assert artifacts == []
 
@@ -368,7 +373,7 @@ def test_collect_artifacts_includes_clips(tmp_path):
     (clips_dir / "notes.txt").write_text("ignore me", encoding="utf-8")
 
     ctx = SimpleNamespace(
-        video_path=None,
+        video_path="/tmp/source.mp4",
         audio_path=None,
         subtitle_paths=None,
         clips_dir=str(clips_dir),
@@ -388,7 +393,7 @@ def test_collect_artifacts_clips_default_dir(tmp_path):
     (clips_dir / "scene_0000.mp4").write_bytes(b"clip0")
 
     ctx = SimpleNamespace(
-        video_path=None,
+        video_path="/tmp/source.mp4",
         audio_path=None,
         subtitle_paths=None,
         clips_dir=None,

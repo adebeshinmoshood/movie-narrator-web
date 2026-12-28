@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 
 from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,10 +23,11 @@ def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
     app = FastAPI(title="Movie Narrator Web API", version=__version__)
 
-    # CORS — dev only
+    # CORS for local development and an explicitly configured Vercel frontend.
+    configured_origins = [item.strip().rstrip("/") for item in os.getenv("MN_CORS_ORIGINS", "").split(",") if item.strip()]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_origins=list(dict.fromkeys(["http://localhost:5173", "http://127.0.0.1:5173", *configured_origins])),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

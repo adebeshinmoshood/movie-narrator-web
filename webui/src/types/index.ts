@@ -1,7 +1,7 @@
 export interface FormSubmitData {
   movie: string;
   style: string;
-  content_mode: "recap" | "trailer" | "full_length";
+  content_mode: "full_length";
   duration: number;
   voice: string;
   format: "16:9" | "9:16";
@@ -19,9 +19,19 @@ export interface FormSubmitData {
   translate_retries?: number;
   lang: "zh" | "en";
   reference_params: string;
+  gemini_model: string;
 }
 
 export type TaskStatus = "running" | "cancelling" | "paused" | "done" | "failed" | "cancelled";
+
+export interface TaskSummary {
+  task_id: string;
+  status: TaskStatus;
+  current_step?: string;
+  error?: string;
+  artifacts?: string[];
+  video_path?: string;
+}
 
 export interface TaskCreateResponse {
   task_id: string;

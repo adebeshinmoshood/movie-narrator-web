@@ -12,27 +12,28 @@ import { CreatePanel } from "@/components/CreatePanel"
 import { MonitorPanel } from "@/components/MonitorPanel"
 import { StudioPanels } from "@/components/StudioPanels"
 import { SettingsPanel } from "@/components/SettingsPanel"
-import { ReferencePanel } from "@/components/ReferencePanel"
+import { DirectPublishPanel } from "@/components/DirectPublishPanel"
+import { FailedTasksPanel } from "@/components/FailedTasksPanel"
 import { useWebSocket } from "@/hooks/useWebSocket"
-import { createTask, getTask, cancelTask as cancelTaskApi, continueTask as continueTaskApi, retryTask as retryTaskApi } from "@/lib/api"
-import type { FormSubmitData, TaskStatus, TaskStatusResponse, WsMessage } from "@/types"
+import { createTask, getTask, getTasks, cancelTask as cancelTaskApi, continueTask as continueTaskApi, retryTask as retryTaskApi } from "@/lib/api"
+import type { FormSubmitData, TaskStatus, TaskStatusResponse, TaskSummary, WsMessage } from "@/types"
 
 type AppStatus = "idle" | TaskStatus
-type AppSection = "create" | "monitor" | "library" | "discovery" | "clips" | "thumbnail" | "publishing" | "reference" | "settings"
+type AppSection = "create" | "monitor" | "failed" | "library" | "publish" | "settings"
 
 const TASK_ID_STORAGE_KEY = "movie-narrator:last-task-id"
 
 const DEFAULT_FORM: FormSubmitData = {
   movie: "",
-  style: "Energetic, engaging, suspenseful movie recap",
-  content_mode: "recap",
+  style: "Balanced cinematic storyteller narration",
+  content_mode: "full_length",
   duration: 60,
   voice: "",
   format: "16:9",
   library_dir: "",
-  research: true,
+  research: false,
   no_bgm: false,
-  no_clips: false,
+  no_clips: true,
   strict: false,
   subtitle_lang: "",
   subtitle_mode: "original",
@@ -40,6 +41,7 @@ const DEFAULT_FORM: FormSubmitData = {
   translate_provider: "",
   lang: "en",
   reference_params: "",
+  gemini_model: "gemini-3.8-flash",
 }
 
 export interface TaskContextValue {
@@ -50,6 +52,8 @@ export interface TaskContextValue {
   artifacts: string[]
   error: string | null
   videoPath: string | null
+  tasks: TaskSummary[]
+  selectTask: (id: string) => void
   connected: boolean
   formData: FormSubmitData
   setFormData: Dispatch<SetStateAction<FormSubmitData>>
@@ -91,66 +95,57 @@ export function App() {
   const [artifacts, setArtifacts] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [videoPath, setVideoPath] = useState<string | null>(null)
+  const [tasks, setTasks] = useState<TaskSummary[]>([])
   const [formData, setFormData] = useState<FormSubmitData>(DEFAULT_FORM)
   const [section, setSection] = useState<AppSection>("create")
 
-  useEffect(() => {
-    const handleMovieSelection = (event: Event) => {
-      const title = (event as CustomEvent<string>).detail
-      if (typeof title === "string" && title.trim()) {
-        setFormData((previous) => ({ ...previous, movie: title.trim() }))
-        setSection("create")
-      }
-    }
-    const handleReferencePreset = (event: Event) => {
-      const detail = (event as CustomEvent<{ preset: string; params: Record<string, unknown> }>).detail
-      if (detail && typeof detail.preset === "string" && detail.preset.trim()) {
-        setFormData((previous) => ({
-          ...previous,
-          narration_preset: detail.preset.trim(),
-          reference_params: JSON.stringify(detail.params || {}),
-        }))
-        setSection("create")
-      }
-    }
-    window.addEventListener("mn:use-movie", handleMovieSelection)
-    window.addEventListener("mn:use-reference-preset", handleReferencePreset)
-    return () => {
-      window.removeEventListener("mn:use-movie", handleMovieSelection)
-      window.removeEventListener("mn:use-reference-preset", handleReferencePreset)
+  const refreshTaskList = useCallback(async () => {
+    try {
+      const items = await getTasks()
+      setTasks(items)
+      return items
+    } catch {
+      return []
     }
   }, [])
 
-  // Restore the most recent task after a page refresh. The backend manifest is
-  // authoritative; localStorage stores only the opaque task ID, never task data.
+  // Restore the most recent task and every saved task after a refresh.
+  // The backend task manifests are authoritative; the monitor list is rebuilt
+  // from disk and does not depend on a single browser-stored task ID.
   useEffect(() => {
     let active = true
     let savedTaskId: string | null = null
     try {
       savedTaskId = window.localStorage.getItem(TASK_ID_STORAGE_KEY)
-    } catch {
-      return
-    }
-    if (!savedTaskId) return
-    getTask(savedTaskId).then((task) => {
+    } catch {}
+    getTasks().then(async (items) => {
       if (!active) return
-      applyTaskSnapshot(task, {
-        setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
-      })
-      setSection("monitor")
-    }).catch((err) => {
-      if (!active) return
-      if (err instanceof Error && err.message.startsWith("HTTP 404")) {
-        try { window.localStorage.removeItem(TASK_ID_STORAGE_KEY) } catch {}
+      setTasks(items)
+      const saved = items.find((item) => item.task_id === savedTaskId)
+      const preferred =
+        (saved && saved.status !== "failed" && !["done", "cancelled"].includes(saved.status) ? saved : undefined) ||
+        items.find((item) => item.status !== "failed" && !["done", "cancelled"].includes(item.status)) ||
+        items.find((item) => item.status !== "failed")
+      if (!preferred) {
+        if (items.some((item) => item.status === "failed")) setSection("failed")
         return
       }
-      // Keep the saved ID on transient server/network errors so a refresh can
-      // restore the task later instead of silently losing the user's run.
-      setTaskId(savedTaskId)
-      setStatus("failed")
-      setError(err instanceof Error ? `Could not restore saved task: ${err.message}` : "Could not restore saved task.")
-      setSection("monitor")
-    })
+      try {
+        const task = await getTask(preferred.task_id)
+        if (!active) return
+        applyTaskSnapshot(task, {
+          setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
+        })
+        try { window.localStorage.setItem(TASK_ID_STORAGE_KEY, task.task_id) } catch {}
+        setSection("monitor")
+      } catch (err) {
+        if (!active) return
+        setTaskId(preferred.task_id)
+        setStatus(preferred.status)
+        setError(err instanceof Error ? `Could not restore saved task: ${err.message}` : "Could not restore saved task.")
+        setSection("monitor")
+      }
+    }).catch(() => {})
     return () => { active = false }
   }, [])
 
@@ -166,6 +161,8 @@ export function App() {
           applyTaskSnapshot(task, {
             setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
           })
+          if (task.status === "failed") setSection("failed")
+          void refreshTaskList()
         }
       } catch {
         // A transient polling error must not discard the currently displayed task.
@@ -177,19 +174,23 @@ export function App() {
       active = false
       window.clearInterval(timer)
     }
-  }, [taskId, status])
+  }, [taskId, status, refreshTaskList])
 
   const onMessage = useCallback((msg: WsMessage) => {
     if (msg.type === "progress") {
       if (msg.step) setCurrentStep(msg.step)
       if (msg.log !== undefined) setLogText(msg.log)
     } else if (msg.type === "terminal") {
-      if (msg.status) setStatus(msg.status)
+      if (msg.status) {
+        setStatus(msg.status)
+        if (msg.status === "failed") setSection("failed")
+      }
       if (msg.artifacts) setArtifacts(msg.artifacts)
       if (msg.error !== undefined) setError(msg.error)
       if (msg.video_path !== undefined) setVideoPath(msg.video_path)
+      void refreshTaskList()
     }
-  }, [])
+  }, [refreshTaskList])
 
   const wsTaskId = status === "running" ? taskId : null
   const { connected, sendCancel } = useWebSocket(wsTaskId, onMessage)
@@ -208,22 +209,30 @@ export function App() {
       setError(null)
       setVideoPath(null)
       setSection("monitor")
+      void refreshTaskList()
     },
-    [],
+    [refreshTaskList],
   )
 
-  // "New Run" returns to the creation screen but deliberately keeps the last
-  // task ID, so the Task Monitor remains available until a new task replaces it.
+  // "New Run" returns to creation without deleting any saved task.
+  // Task Monitor can always reopen unfinished or completed task records.
   const resetTask = useCallback(() => {
     setSection("create")
   }, [])
 
   const handleCancelTask = useCallback(() => {
-    if (taskId) {
-      sendCancel()
-      cancelTaskApi(taskId).catch(() => {})
-    }
-  }, [taskId, sendCancel])
+    if (!taskId) return
+    sendCancel()
+    cancelTaskApi(taskId).then(async () => {
+      const task = await getTask(taskId)
+      applyTaskSnapshot(task, {
+        setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
+      })
+      void refreshTaskList()
+    }).catch((err) => {
+      setError(err instanceof Error ? err.message : "Could not cancel task")
+    })
+  }, [taskId, sendCancel, refreshTaskList])
 
   const handleContinueTask = useCallback(() => {
     if (!taskId) return
@@ -241,9 +250,21 @@ export function App() {
     }).catch((err) => setError(err instanceof Error ? err.message : "Could not retry failed stage"))
   }, [taskId])
 
+  const selectTask = useCallback((id: string) => {
+    getTask(id).then((task) => {
+      applyTaskSnapshot(task, {
+        setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
+      })
+      try { window.localStorage.setItem(TASK_ID_STORAGE_KEY, id) } catch {}
+      setSection("monitor")
+    }).catch((err) => {
+      setError(err instanceof Error ? err.message : "Could not open saved task")
+    })
+  }, [])
+
   const contextValue: TaskContextValue = {
     status, taskId, currentStep, logText, artifacts, error, videoPath,
-    connected: displayConnected, formData, setFormData, startTask, resetTask,
+    connected: displayConnected, tasks, selectTask, formData, setFormData, startTask, resetTask,
     cancelTask: handleCancelTask, continueTask: handleContinueTask, retryTask: handleRetryTask,
   }
 
@@ -253,14 +274,11 @@ export function App() {
         <Header />
         <nav className="flex flex-wrap gap-2 border-b border-border bg-surface/30 px-4 py-3 sm:px-6">
           {([
-            ["create", "Create"],
+            ["create", "Create narration"],
             ["monitor", "Task Monitor"],
+            ["failed", `Failed Tasks (${tasks.filter((task) => task.status === "failed").length})`],
             ["library", "Media Library"],
-            ["discovery", "Movie Discovery"],
-            ["clips", "Clip Editor"],
-            ["thumbnail", "Thumbnail Studio"],
-            ["publishing", "Publishing Studio"],
-            ["reference", "Reference Studio"],
+            ["publish", "Direct Publish"],
             ["settings", "Settings"],
           ] as const).map(([key, label]) => (
             <button
@@ -282,7 +300,9 @@ export function App() {
                   No saved task yet. Start a task from Create and it will appear here.
                 </div>
               )
-              : section === "settings" ? <SettingsPanel /> : section === "reference" ? <ReferencePanel /> : <StudioPanels section={section as "library" | "discovery" | "clips" | "thumbnail" | "publishing"} />}
+              : section === "failed" ? <FailedTasksPanel />
+              : section === "publish" ? <DirectPublishPanel taskId={taskId} taskStatus={status} />
+              : section === "settings" ? <SettingsPanel /> : <StudioPanels section="library" />}
         </main>
         <Footer />
       </div>
