@@ -19,7 +19,12 @@ export function DirectPublishPanel({ taskId, taskStatus }: Props) {
   const [privacyOptions, setPrivacyOptions] = useState<string[]>([])
   const [privacy, setPrivacy] = useState("private")
   const [tiktokPublishId, setTiktokPublishId] = useState("")
-  const [publishKey, setPublishKey] = useState("")
+  const [publishKey, setPublishKey] = useState(() => {
+    try {
+      const match = document.cookie.match(/(?:^|; )mn_publish_action_key=([^;]*)/)
+      return match ? decodeURIComponent(match[1]) : ""
+    } catch { return "" }
+  })
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
@@ -65,8 +70,13 @@ export function DirectPublishPanel({ taskId, taskStatus }: Props) {
   return <section className="mx-auto max-w-3xl space-y-5 px-4 py-6">
     <header><h2 className="text-xl font-semibold text-slate-100">Direct Publish</h2><p className="mt-1 text-sm text-slate-400">Authorize your own platform account, review metadata and privacy, then upload the completed video from the Movie Narrator backend.</p></header>
     <div className="space-y-3 rounded-xl border border-slate-800 p-4">
-      <label className="block text-sm text-slate-300">Publishing access key<input type="password" autoComplete="off" value={publishKey} onChange={e => setPublishKey(e.target.value)} placeholder="Enter MN_PUBLISH_ACTION_KEY" className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2" /></label>
-      <p className="text-xs text-slate-500">This key is held only in this page's memory and sent over HTTPS for publishing actions. It is not saved in browser storage.</p>
+      <label className="block text-sm text-slate-300">Publishing access key<input type="password" autoComplete="off" value={publishKey} onChange={e => {
+        const value = e.target.value
+        setPublishKey(value)
+        const secure = location.protocol === "https:" ? "; Secure" : ""
+        document.cookie = `mn_publish_action_key=${encodeURIComponent(value)}; Path=/; SameSite=Strict${secure}`
+      }} placeholder="Enter MN_PUBLISH_ACTION_KEY" className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2" /></label>
+      <p className="text-xs text-slate-500">This key is kept in a browser session cookie for this hostname and reused across pages and ports on the same hostname.</p>
       <label className="block text-sm text-slate-300">Publishing platform<select className="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-2" value={platform} onChange={e => { setPlatform(e.target.value as "youtube" | "tiktok"); setPrivacyOptions([]); setError(""); setMessage("") }}><option value="youtube">YouTube</option><option value="tiktok">TikTok</option></select></label>
       <div className="rounded-lg bg-slate-900 p-3 text-sm"><p className="font-medium text-slate-200">{platform === "youtube" ? "YouTube account" : "TikTok account"}</p><p className="mt-1 text-slate-400">{connected ? "Connected and ready to publish" : "Not connected. Configure the platform OAuth credentials on the backend, then authorize your account."}</p><p className="mt-1 text-xs text-slate-500">Credentials: {platformState.configured ? "Detected" : "Not configured"} · Account: {connected ? "Connected" : "Not connected"}</p></div>
       <div className="flex flex-wrap gap-2"><button type="button" disabled={!platformState.configured || busy} onClick={connect} className="rounded-lg border border-slate-700 px-4 py-2 text-sm disabled:opacity-50">{connected ? "Reconnect account" : "Connect account"}</button><button type="button" disabled={!taskId || taskStatus !== "done" || busy} onClick={loadPackage} className="rounded-lg bg-pink-600 px-4 py-2 text-sm font-medium disabled:opacity-50">{busy ? "Working…" : "Load completed video"}</button>{platform === "tiktok" && connected && <button type="button" disabled={busy} onClick={loadTikTokCreator} className="rounded-lg border border-slate-700 px-4 py-2 text-sm disabled:opacity-50">Load TikTok privacy options</button>}</div>

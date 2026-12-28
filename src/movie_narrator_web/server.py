@@ -33,10 +33,12 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    # Task manager + upload dir
-    upload_dir = Path("output/_uploads")
+    # Shared persistent task store, independent of the process working directory.
+    output_dir = Path(os.getenv("MN_OUTPUT_DIR", "output")).expanduser().resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    upload_dir = output_dir / "_uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
-    manager = TaskManager()
+    manager = TaskManager(base_output_dir=str(output_dir))
 
     # Routes
     app.include_router(create_router(manager, upload_dir))

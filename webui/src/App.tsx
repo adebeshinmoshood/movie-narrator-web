@@ -14,12 +14,15 @@ import { StudioPanels } from "@/components/StudioPanels"
 import { SettingsPanel } from "@/components/SettingsPanel"
 import { DirectPublishPanel } from "@/components/DirectPublishPanel"
 import { FailedTasksPanel } from "@/components/FailedTasksPanel"
+import { SavedTasksPanel } from "@/components/SavedTasksPanel"
+import { CancelledTasksPanel } from "@/components/CancelledTasksPanel"
+import { FinishedTasksPanel } from "@/components/FinishedTasksPanel"
 import { useWebSocket } from "@/hooks/useWebSocket"
 import { createTask, getTask, getTasks, cancelTask as cancelTaskApi, continueTask as continueTaskApi, retryTask as retryTaskApi } from "@/lib/api"
 import type { FormSubmitData, TaskStatus, TaskStatusResponse, TaskSummary, WsMessage } from "@/types"
 
 type AppStatus = "idle" | TaskStatus
-type AppSection = "create" | "monitor" | "failed" | "library" | "publish" | "settings"
+type AppSection = "create" | "monitor" | "saved" | "cancelled" | "finished" | "failed" | "library" | "publish" | "settings"
 
 const TASK_ID_STORAGE_KEY = "movie-narrator:last-task-id"
 
@@ -123,11 +126,14 @@ export function App() {
       setTasks(items)
       const saved = items.find((item) => item.task_id === savedTaskId)
       const preferred =
-        (saved && saved.status !== "failed" && !["done", "cancelled"].includes(saved.status) ? saved : undefined) ||
-        items.find((item) => item.status !== "failed" && !["done", "cancelled"].includes(item.status)) ||
-        items.find((item) => item.status !== "failed")
+        (saved && saved.status === "running" ? saved : undefined) ||
+        items.find((item) => item.status === "running")
       if (!preferred) {
-        if (items.some((item) => item.status === "failed")) setSection("failed")
+        if (saved?.status === "paused") setSection("saved")
+        else if (saved?.status === "cancelled") setSection("cancelled")
+        else if (saved?.status === "done") setSection("finished")
+        else if (saved?.status === "failed" || items.some((item) => item.status === "failed")) setSection("failed")
+        else setSection("create")
         return
       }
       try {
@@ -162,6 +168,9 @@ export function App() {
             setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
           })
           if (task.status === "failed") setSection("failed")
+          else if (task.status === "done") setSection("finished")
+          else if (task.status === "cancelled") setSection("cancelled")
+          else if (task.status === "paused") setSection("saved")
           void refreshTaskList()
         }
       } catch {
@@ -184,6 +193,9 @@ export function App() {
       if (msg.status) {
         setStatus(msg.status)
         if (msg.status === "failed") setSection("failed")
+        else if (msg.status === "done") setSection("finished")
+        else if (msg.status === "cancelled") setSection("cancelled")
+        else if (msg.status === "paused") setSection("saved")
       }
       if (msg.artifacts) setArtifacts(msg.artifacts)
       if (msg.error !== undefined) setError(msg.error)
@@ -228,6 +240,7 @@ export function App() {
       applyTaskSnapshot(task, {
         setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
       })
+      setSection("cancelled")
       void refreshTaskList()
     }).catch((err) => {
       setError(err instanceof Error ? err.message : "Could not cancel task")
@@ -256,7 +269,11 @@ export function App() {
         setTaskId, setStatus, setCurrentStep, setLogText, setArtifacts, setError, setVideoPath,
       })
       try { window.localStorage.setItem(TASK_ID_STORAGE_KEY, id) } catch {}
-      setSection("monitor")
+      if (task.status === "running" || task.status === "cancelling") setSection("monitor")
+      else if (task.status === "paused") setSection("saved")
+      else if (task.status === "cancelled") setSection("cancelled")
+      else if (task.status === "done") setSection("finished")
+      else if (task.status === "failed") setSection("failed")
     }).catch((err) => {
       setError(err instanceof Error ? err.message : "Could not open saved task")
     })
@@ -276,6 +293,9 @@ export function App() {
           {([
             ["create", "Create narration"],
             ["monitor", "Task Monitor"],
+            ["saved", `Saved Tasks (${tasks.filter((task) => ["paused", "running", "cancelling"].includes(task.status)).length})`],
+            ["cancelled", `Cancelled Tasks (${tasks.filter((task) => task.status === "cancelled").length})`],
+            ["finished", `Finished Tasks (${tasks.filter((task) => task.status === "done").length})`],
             ["failed", `Failed Tasks (${tasks.filter((task) => task.status === "failed").length})`],
             ["library", "Media Library"],
             ["publish", "Direct Publish"],
@@ -300,6 +320,9 @@ export function App() {
                   No saved task yet. Start a task from Create and it will appear here.
                 </div>
               )
+              : section === "saved" ? <SavedTasksPanel />
+              : section === "cancelled" ? <CancelledTasksPanel />
+              : section === "finished" ? <FinishedTasksPanel />
               : section === "failed" ? <FailedTasksPanel />
               : section === "publish" ? <DirectPublishPanel taskId={taskId} taskStatus={status} />
               : section === "settings" ? <SettingsPanel /> : <StudioPanels section="library" />}

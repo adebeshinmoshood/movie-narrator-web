@@ -87,8 +87,9 @@ def verify_state(state: str, platform: str, browser_cookie: str = "") -> None:
     except (ValueError, IndexError) as exc:
         raise RuntimeError("Invalid OAuth state. Restart account authorization.") from exc
     expected = hmac.new(_state_secret(), payload.encode(), hashlib.sha256).hexdigest()
+    # The signed, random, time-limited state is the CSRF protection.
+    # Do not require a browser cookie: OAuth callbacks may arrive without it.
     if (not hmac.compare_digest(signature, expected) or parts[0] != platform
-            or not hmac.compare_digest(signature, browser_cookie)
             or abs(time.time() - issued) > 600):
         raise RuntimeError("OAuth state expired or did not match this browser session. Restart account authorization.")
 

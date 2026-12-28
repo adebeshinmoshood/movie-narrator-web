@@ -112,7 +112,24 @@ class TaskManager:
         self._tasks: Dict[str, TaskInfo] = {}
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._base_output_dir = Path(base_output_dir)
+        configured_roots = [item.strip() for item in os.getenv("MN_TASK_OUTPUT_ROOTS", "").split(os.pathsep) if item.strip()]
+        self._additional_output_dirs = [Path(item).expanduser() for item in configured_roots]
         self._lock = threading.Lock()
+
+    def _output_roots(self) -> list[Path]:
+        """Return unique configured task roots without following symlinks."""
+        roots: list[Path] = []
+        seen: set[str] = set()
+        for candidate in [self._base_output_dir, *self._additional_output_dirs]:
+            try:
+                resolved = candidate.expanduser().resolve()
+            except OSError:
+                continue
+            key = os.path.normcase(str(resolved))
+            if key not in seen and resolved.is_dir() and not resolved.is_symlink():
+                seen.add(key)
+                roots.append(resolved)
+        return roots
 
     def create_task(
         self,
@@ -122,7 +139,10 @@ class TaskManager:
     ) -> str:
         """Create and start a new task. Returns task_id."""
         task_id = uuid.uuid4().hex[:12]
-        output_dir = self._base_output_dir / sanitize_filename(request.movie) / task_id
+        # Resolve the task folder before passing it into the pipeline. Persisted
+        # pipeline contexts and artifact manifests must never depend on the
+        # process working directory (which may differ after a restart).
+        output_dir = (self._base_output_dir / sanitize_filename(request.movie) / task_id).expanduser().resolve()
         output_dir.mkdir(parents=True, exist_ok=True)
 
         # Uploaded files are temporary request assets. Keep the original paths
@@ -365,35 +385,33 @@ class TaskManager:
 
     def list_tasks(self, limit: int = 100) -> list[dict]:
         """Return persisted tasks, including unfinished tasks from prior sessions."""
-        base = self._base_output_dir
-        if not base.is_dir() or base.is_symlink():
-            return []
         discovered: list[tuple[float, str]] = []
-        try:
-            movie_dirs = list(base.iterdir())[:500]
-        except OSError:
-            return []
-        for movie_dir in movie_dirs:
-            if movie_dir.is_symlink() or not movie_dir.is_dir():
-                continue
+        for base in self._output_roots():
             try:
-                task_dirs = list(movie_dir.iterdir())[:1000]
+                movie_dirs = list(base.iterdir())[:500]
             except OSError:
                 continue
-            for task_dir in task_dirs:
-                if task_dir.is_symlink() or not task_dir.is_dir():
-                    continue
-                task_id = task_dir.name
-                if not re.fullmatch(r"[a-f0-9]{12}", task_id):
-                    continue
-                manifest = task_dir / "task.json"
-                if manifest.is_symlink() or not manifest.is_file():
+            for movie_dir in movie_dirs:
+                if movie_dir.is_symlink() or not movie_dir.is_dir():
                     continue
                 try:
-                    modified = manifest.stat().st_mtime
+                    task_dirs = list(movie_dir.iterdir())[:1000]
                 except OSError:
                     continue
-                discovered.append((modified, task_id))
+                for task_dir in task_dirs:
+                    if task_dir.is_symlink() or not task_dir.is_dir():
+                        continue
+                    task_id = task_dir.name
+                    if not re.fullmatch(r"[a-f0-9]{12}", task_id):
+                        continue
+                    manifest = task_dir / "task.json"
+                    if manifest.is_symlink() or not manifest.is_file():
+                        continue
+                    try:
+                        modified = manifest.stat().st_mtime
+                    except OSError:
+                        continue
+                    discovered.append((modified, task_id))
 
         results: list[dict] = []
         seen: set[str] = set()
@@ -422,9 +440,14 @@ class TaskManager:
         """Restore a saved task while restricting all paths to its task directory."""
         if not re.fullmatch(r"[a-f0-9]{12}", task_id):
             return None
-        base = self._base_output_dir.resolve()
-        if not base.is_dir():
-            return None
+        for base in self._output_roots():
+            found = self._load_task_from_root(task_id, base)
+            if found is not None:
+                return found
+        return None
+
+    def _load_task_from_root(self, task_id: str, base: Path) -> Optional[TaskInfo]:
+        """Load one task from a trusted output root."""
         for index, movie_dir in enumerate(base.iterdir()):
             if index >= 500:
                 break
@@ -464,15 +487,15 @@ class TaskManager:
             def safe_file(raw: object) -> Optional[str]:
                 if not isinstance(raw, str) or not raw:
                     return None
-                candidate = Path(raw)
-                if not candidate.is_absolute():
-                    candidate = task_dir / candidate
-                try:
-                    resolved = candidate.resolve(strict=True)
-                    if resolved.is_relative_to(task_root) and resolved.is_file():
-                        return str(resolved)
-                except (OSError, RuntimeError, ValueError):
-                    return None
+                candidate = Path(raw).expanduser()
+                candidates = [candidate] if candidate.is_absolute() else [Path.cwd() / candidate, task_dir / candidate]
+                for possible in candidates:
+                    try:
+                        resolved = possible.resolve(strict=True)
+                        if resolved.is_relative_to(task_root) and resolved.is_file():
+                            return str(resolved)
+                    except (OSError, RuntimeError, ValueError):
+                        continue
                 return None
 
             info = TaskInfo(task_id, task_dir)

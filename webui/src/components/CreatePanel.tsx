@@ -24,6 +24,7 @@ export function CreatePanel() {
   const { startTask, formData, setFormData } = useTask()
   const inputRef = useRef<HTMLInputElement>(null)
   const [videoFile, setVideoFile] = useState<File | null>(null)
+  const [bgmFile, setBgmFile] = useState<File | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState("")
 
@@ -40,7 +41,7 @@ export function CreatePanel() {
     const movie = formData.movie.trim() || videoFile.name.replace(/\.[^.]+$/, "")
     setSubmitting(true); setError("")
     try {
-      await startTask({ ...formData, movie, content_mode: "full_length", research: false, no_clips: true, lang: "en" }, videoFile)
+      await startTask({ ...formData, movie, content_mode: "full_length", research: false, no_clips: true, lang: "en" }, videoFile, bgmFile || undefined)
     } catch (e) { setError(e instanceof Error ? e.message : "Could not start narration.") }
     finally { setSubmitting(false) }
   }
@@ -65,13 +66,19 @@ export function CreatePanel() {
       <label className="block space-y-1.5 text-sm text-slate-300">Video title<input value={formData.movie} onChange={e => update({ movie: e.target.value })} placeholder="Automatically taken from the filename" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100 outline-none focus:border-pink-500"/></label>
     </section>
 
+    <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 sm:p-6">
+      <div><h3 className="font-semibold text-slate-100">2. Background music (optional)</h3><p className="mt-1 text-xs text-slate-400">Choose your own music file. It will be uploaded with this task and passed to the existing background-music pipeline.</p></div>
+      <input id="mn-bgm-file" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" className="block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-4 file:py-2 file:text-slate-200 hover:file:bg-slate-700" onChange={e => setBgmFile(e.target.files?.[0] || null)} />
+      {bgmFile && <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-950/60 p-3"><span className="min-w-0 truncate text-xs text-slate-300">Selected: {bgmFile.name} · {(bgmFile.size / 1024 / 1024).toFixed(1)} MB</span><button type="button" onClick={() => { setBgmFile(null); const input = document.getElementById("mn-bgm-file") as HTMLInputElement | null; if (input) input.value = "" }} className="shrink-0 text-xs text-red-300">Remove</button></div>}
+    </section>
+
     <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 sm:p-6">
-      <div><h3 className="font-semibold text-slate-100">2. Narration style</h3><p className="mt-1 text-xs text-slate-400">Choose how the story should be told. Visual facts and event order remain grounded in the source.</p></div>
+      <div><h3 className="font-semibold text-slate-100">3. Narration style</h3><p className="mt-1 text-xs text-slate-400">Choose how the story should be told. Visual facts and event order remain grounded in the source.</p></div>
       <div className="grid gap-2 sm:grid-cols-2">{STYLES.map(style => <button key={style.label} type="button" onClick={() => update({ style: style.value })} className={`rounded-xl border p-3 text-left transition ${formData.style === style.value ? "border-pink-500 bg-pink-500/10" : "border-slate-700 bg-slate-950/40 hover:border-slate-500"}`}><span className="block text-sm font-medium text-slate-100">{style.label}</span><span className="mt-1 block text-xs leading-5 text-slate-400">{style.hint}</span></button>)}</div>
     </section>
 
     <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 sm:p-6">
-      <div><h3 className="font-semibold text-slate-100">3. Voice and video</h3><p className="mt-1 text-xs text-slate-400">Use the configured speech provider and preserve the existing audio and rendering pipeline.</p></div>
+      <div><h3 className="font-semibold text-slate-100">4. Voice and video</h3><p className="mt-1 text-xs text-slate-400">Use the configured speech provider and preserve the existing audio and rendering pipeline.</p></div>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="space-y-1.5 text-sm text-slate-300">Voice<input value={formData.voice} onChange={e => update({ voice: e.target.value })} placeholder="Use configured default" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100"/></label>
         <label className="space-y-1.5 text-sm text-slate-300">Video format<select value={formData.format} onChange={e => update({ format: e.target.value as "16:9" | "9:16" })} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100"><option value="16:9">Landscape · 16:9</option><option value="9:16">Vertical · 9:16</option></select></label>
@@ -79,7 +86,7 @@ export function CreatePanel() {
     </section>
 
     <section className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/50 p-5 sm:p-6">
-      <div><h3 className="font-semibold text-slate-100">4. Gemini video model</h3><p className="mt-1 text-xs text-slate-400">Choose the exact Gemini model for this generation. The selected model is locked for the entire analysis.</p></div>
+      <div><h3 className="font-semibold text-slate-100">5. Gemini video model</h3><p className="mt-1 text-xs text-slate-400">Choose the exact Gemini model for this generation. The selected model is locked for the entire analysis.</p></div>
       <select value={formData.gemini_model} onChange={e => update({ gemini_model: e.target.value })} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100">{GEMINI_MODELS.map(model => <option key={model.value} value={model.value}>{model.label}</option>)}</select>
       <p className="text-xs leading-5 text-slate-500">Temporary 503 / high-demand errors are retried on the selected model. Movie Narrator never silently switches to another model.</p>
     </section>
